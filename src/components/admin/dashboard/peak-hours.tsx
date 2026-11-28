@@ -12,12 +12,13 @@ export function PeakHours({ state }: { state: AnalyticsState<OverviewData> }) {
       if (!hours.length) return <p className="py-6 text-center text-sm text-muted-foreground">No opening hours in this range.</p>;
       const i = d.insight;
       return <>
-        <div className="overflow-x-auto">
+        <p className="mb-2 text-xs text-muted-foreground">Scroll sideways to see all hours.</p>
+        <div role="region" aria-label="Peak hours by weekday" tabIndex={0} className="max-w-full overflow-x-auto rounded-sm focus-visible:outline-2 focus-visible:outline-ring">
           <table className="w-full min-w-[34rem] border-separate border-spacing-1 text-center text-[10px]">
             <caption className="sr-only">Occupancy percentage by weekday and hour</caption>
             <thead><tr><td />{hours.map(h => <th key={h} scope="col" className="font-normal text-muted-foreground">{hourLabel(h)}{h >= 24 && <sup className="ml-px">+1</sup>}</th>)}</tr></thead>
             <tbody>{rows.map((row, r) => <tr key={days[r]}>
-              <th scope="row" className="pr-1 text-left font-normal text-muted-foreground">{days[r]}</th>
+              <th scope="row" className="sticky left-0 z-10 bg-card pr-1 text-left font-normal text-muted-foreground">{days[r]}</th>
               {row.map((cell, c) => cell
                 ? <td key={hours[c]} title={`${days[r]} ${hourLabel(hours[c], true)}: ${cell.percent}% (${cell.reservedHours} of ${cell.capacityHours} h reserved)`} className="cv-pop h-7 rounded-md tabular-nums transition-transform motion-safe:hover:scale-110" style={{ animationDelay: `${Math.min(c, 20) * 12}ms`, backgroundColor: `color-mix(in oklab, var(--primary) ${Math.round(8 + cell.percent * 0.82)}%, transparent)`, color: cell.percent > 55 ? "var(--primary-foreground)" : undefined }}>{Math.round(cell.percent)}</td>
                 : <td key={hours[c]} title={`${days[r]} ${hourLabel(hours[c], true)}: closed`} className="h-7 rounded-md bg-muted/40 text-muted-foreground/50">·</td>)}

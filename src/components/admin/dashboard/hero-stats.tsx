@@ -27,7 +27,7 @@ export function HeroStats({ owner }: { owner: boolean }) {
   const today: Stat = { label: "Today's approved bookings", value: data ? data.bookings.today : error ? "Unavailable" : <Skeleton className="h-7 w-16 motion-reduce:animate-none" />, href: "/admin/bookings?status=confirmed", Icon: CalendarDays };
   return <section aria-label="Dashboard overview" className="space-y-2">
     {error && <div role="alert" className="flex items-center gap-3 rounded-lg border border-destructive/50 p-3 text-sm">{error}<Button type="button" size="sm" variant="outline" onClick={retry}>Retry</Button></div>}
-    <div className={`grid grid-cols-2 gap-3 ${owner ? "xl:grid-cols-4" : "xl:grid-cols-2"}`}>
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,12rem),1fr))] gap-3">
       {[...stats, today].map(({ chip, chipTitle, ...stat }) => <KpiCard key={stat.label} {...stat}>
         {chip && <Chip chip={chip} title={chipTitle ?? ""} />}
       </KpiCard>)}

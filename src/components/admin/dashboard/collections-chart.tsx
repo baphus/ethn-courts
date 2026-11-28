@@ -40,16 +40,16 @@ export function CollectionsChart({ owner, payments, occupancy }: { owner: boolea
     return { showCollections: !!showCollections, points };
   }, [data, metric, occupancy.data?.days]);
   const nav = <div className="flex items-center gap-1">
-    <button type="button" aria-label="Previous month" disabled={!activeMonth || !earliest || activeMonth <= earliest} onClick={() => setMonth(shiftMonth(activeMonth, -1))} className="grid size-7 place-items-center rounded-md border hover:bg-muted disabled:opacity-40"><ChevronLeft className="size-4" /></button>
+    <button type="button" aria-label="Previous month" disabled={!activeMonth || !earliest || activeMonth <= earliest} onClick={() => setMonth(shiftMonth(activeMonth, -1))} className="grid size-11 shrink-0 place-items-center rounded-md border hover:bg-muted disabled:opacity-40 sm:size-8"><ChevronLeft className="size-4" /></button>
     <span className="min-w-28 text-center text-xs font-medium">{activeMonth ? monthName(activeMonth) : "—"}</span>
-    <button type="button" aria-label="Next month" disabled={!activeMonth || !latestMonth || activeMonth >= latestMonth} onClick={() => { const next = shiftMonth(activeMonth, 1); setMonth(next === latestMonth ? "" : next); }} className="grid size-7 place-items-center rounded-md border hover:bg-muted disabled:opacity-40"><ChevronRight className="size-4" /></button>
+    <button type="button" aria-label="Next month" disabled={!activeMonth || !latestMonth || activeMonth >= latestMonth} onClick={() => { const next = shiftMonth(activeMonth, 1); setMonth(next === latestMonth ? "" : next); }} className="grid size-11 shrink-0 place-items-center rounded-md border hover:bg-muted disabled:opacity-40 sm:size-8"><ChevronRight className="size-4" /></button>
   </div>;
   return <Card title={owner && metric === "collections" ? "Approved booking payments" : "Occupancy"} subtitle={metric === "collections" ? undefined : "Daily share of open hours reserved by approved bookings (court blocks excluded)"}
     action={<div className="flex flex-wrap items-center gap-2">{owner && <Segmented label="Chart metric" value={metric} onChange={setMetric} options={[{ value: "collections", label: "Approved booking payments" }, { value: "occupancy", label: "Occupancy" }]} />}{metric === "collections" && nav}</div>}>
     <Body state={state} skeleton="h-72">{() => !view ? <p role="alert" className="text-sm text-muted-foreground">Approved booking payments unavailable. Please try again.</p> : <>
       <div className="mb-2 flex flex-wrap items-baseline gap-x-6 gap-y-1">
         {view.showCollections && data?.collections ? <>
-          <p className="text-2xl font-semibold tabular-nums">{pesos(data.collections.totals.collected)}<span className="ml-2 text-xs font-normal text-muted-foreground">collected</span></p>
+          <p className="flex min-w-0 flex-wrap items-baseline gap-x-2"><strong className="wrap-anywhere text-2xl font-semibold tabular-nums">{pesos(data.collections.totals.collected)}</strong><span className="text-xs text-muted-foreground">collected</span></p>
           <p className="text-xs text-muted-foreground">Average {pesos(data.collections.totals.averagePerDay)} per elapsed day</p>
         </> : <p className="text-2xl font-semibold tabular-nums">{occupancy.data?.kpis.occupiedPercent == null ? "—" : `${occupancy.data.kpis.occupiedPercent}%`}<span className="ml-2 text-xs font-normal text-muted-foreground">{occupancy.data?.kpis.reservedHours} of {occupancy.data?.kpis.capacityHours} open hours reserved</span></p>}
       </div>

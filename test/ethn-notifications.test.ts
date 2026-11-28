@@ -14,11 +14,13 @@ test("sidebar counts and bulk read reject unauthenticated requests without a dat
 
 test("sidebar summary returns all unread counts for the verified recipient", async () => {
   const recipient = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-  const unreadSummary = [{ label: "Bookings confirmed", count: 1 }, { label: "Payment proofs to review", count: 51 }];
+  const unreadSummary = [{ label: "Bookings cancelled", count: 1 }, { label: "New bookings to review", count: 51 }];
   const pool = { connect: async () => ({ release() {}, async query(sql: string, params: string[]) {
     assert.deepEqual(params, [recipient]);
     if (sql.includes("FROM ethn.staff_access")) return { rows: [{ role: "owner" }] };
     assert.match(sql, /recipient=\$1 AND link <> '\/admin\/exceptions' AND dismissed_at IS NULL/);
+    assert.ok(sql.includes("split_part(event_key, ':', 1) <> 'booking_confirmed'"));
+    assert.ok(sql.includes("WHEN 'proof_submitted' THEN 'New bookings to review'"));
     assert.match(sql, /FROM inbox WHERE read_at IS NULL/);
     assert.match(sql, /\(SELECT count\(\*\) FROM inbox\) AS "totalNotifications"/);
     assert.match(sql, /GROUP BY label/);
@@ -26,6 +28,23 @@ test("sidebar summary returns all unread counts for the verified recipient", asy
     return { rows: [{ pendingBookings: "1", totalNotifications: "60", unreadSummary }] };
   } }) };
   assert.deepEqual(await getSidebarCounts(pool as never, async () => recipient), { pendingBookings: 1, totalNotifications: 60, unreadNotifications: 52, unreadSummary });
+});
+
+test("inbox shows current submission wording for existing booking alerts", async () => {
+  const recipient = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const pool = { connect: async () => ({ release() {}, async query(sql: string) {
+    if (sql.includes("FROM ethn.staff_access")) return { rows: [{ role: "owner" }] };
+    assert.ok(sql.includes("split_part(event_key, ':', 1) <> 'booking_confirmed'"));
+    return { rows: ["proof_submitted", "open_play_submitted", "refund_recorded"].map(kind => ({
+      kind, title: "Stored title", body: "Stored body", created_at: new Date(0),
+    })) };
+  } }) };
+  const rows = await listInbox(pool as never, async () => recipient);
+  assert.deepEqual(rows.map(({ title, body }) => [title, body]), [
+    ["New booking submitted", "A new booking is ready for review."],
+    ["New booking submitted with Open Play", "A new booking is ready for review. Booking approval publishes the Open Play."],
+    ["Stored title", "Stored body"],
+  ]);
 });
 
 const url = process.env.ETHN_NOTIFICATIONS_TEST_DATABASE_URL;
@@ -47,11 +66,15 @@ test("persistent notifications isolate recipients, deduplicate booking alerts an
       await recordNewBookingAlerts(client, booking, owners);
       await client.query("COMMIT");
     } finally { client.release(); }
+    await admin.query("UPDATE ethn.notifications SET title='Payment proof submitted', body='Review payment proof for this booking.' WHERE recipient=$1 AND event_key=$2", [a, `proof_submitted:${booking}`]);
+    await admin.query(`INSERT INTO ethn.notifications(id,recipient,event_key,title,body,link)
+      VALUES(gen_random_uuid(),$1,$2,'Booking confirmed','This booking is confirmed.',$3)`, [a, `booking_confirmed:${booking}`, `/admin/bookings/${booking}`]);
     const rows = await listInbox({ connect }, verify);
     assert.equal(rows.length, 1);
-    assert.equal(rows[0].title, "Payment proof submitted");
+    assert.equal(rows[0].title, "New booking submitted");
+    assert.equal(rows[0].body, "A new booking is ready for review.");
     assert.equal(rows[0].kind, "proof_submitted");
-    assert.deepEqual(await getSidebarCounts({ connect }, verify), { pendingBookings: 1, totalNotifications: 1, unreadNotifications: 1, unreadSummary: [{ label: "Payment proofs to review", count: 1 }] });
+    assert.deepEqual(await getSidebarCounts({ connect }, verify), { pendingBookings: 1, totalNotifications: 1, unreadNotifications: 1, unreadSummary: [{ label: "New bookings to review", count: 1 }] });
     assert.deepEqual(rows[0].booking, { customerName: "Test Guest", customerEmail: "guest@example.test", customerPhone: "09123456789", reference: booking, bookingDate: rows[0].booking?.bookingDate, paymentMethod: null, bookingTotal: "10.00", slots: [], amount: "10.00", amountKind: "booking_total" });
     assert.match(rows[0].booking!.bookingDate, /^\d{4}-\d{2}-\d{2}$/);
     const { rows: emails } = await admin.query("SELECT payload FROM ethn.email_outbox WHERE booking_id=$1 AND kind='booking_owner_alert' ORDER BY payload->>'ownerId'", [booking]);

@@ -7,13 +7,17 @@ const bookingId = "123e4567-e89b-42d3-a456-426614174001";
 const pool = { connect: async () => { throw new Error("unexpected connection"); } } as unknown as Pick<Pool, "connect">;
 const transport = { sendMail: async () => {} };
 
-test("proof alerts email only still-enabled owners, without private booking details", async () => {
+test("new booking emails include an invoice only for still-enabled owners", async () => {
   const ownerId = "123e4567-e89b-42d3-a456-426614174002";
-  for (const enabled of [true, false]) {
+  for (const [enabled, openPlay] of [[true, false], [true, true], [false, false]]) {
     let status: unknown, lookups = 0;
     const messages: Parameters<Parameters<typeof drainEthnOutbox>[1]["sendMail"]>[0][] = [];
     const query = async (sql: string, args?: unknown[]) => {
-      if (sql.includes("SELECT id, kind")) return { rows: [{ id: bookingId, kind: "booking_owner_proof_submitted", payload: { ownerId, email: "customer@example.test", trackingToken: "private-link" }, attempts: 0 }] };
+      if (sql.includes("SELECT id, kind")) return { rows: [{ id: bookingId, kind: "booking_owner_proof_submitted", payload: { ownerId, openPlay, email: "not-the-recipient@example.test", trackingToken: "private-link" }, attempts: 0 }] };
+      if (sql.includes("AS booking_date")) {
+        assert.deepEqual(args, [bookingId]);
+        return { rows: [{ court: "Court 1", starts_at: new Date("2026-01-01T02:00:00Z"), ends_at: new Date("2026-01-01T03:00:00Z"), duration_minutes: 60, interval_minutes: 30, hourly_rate: "500.00", amount: "500.00", booking_date: "2026-01-01", method_name: "GCash", guest_name: "Guest <Name>", guest_email: "customer@example.test", booking_code: "ABCDE", booking_total: "500.00" }] };
+      }
       if (sql.includes("FROM ethn.staff_access")) {
         assert.deepEqual(args, [ownerId]);
         return { rows: enabled ? [{ ok: true }] : [] };
@@ -29,8 +33,19 @@ test("proof alerts email only still-enabled owners, without private booking deta
     assert.equal(lookups, Number(enabled));
     assert.deepEqual(messages.map(message => message.to), enabled ? ["owner@example.test"] : []);
     if (enabled) {
-      assert.ok(messages[0].text.includes(`https://example.com/admin/bookings/${bookingId}`));
-      assert.doesNotMatch(messages[0].text + messages[0].html, /customer@example\.test|private-link/);
+      const { subject, text, html, attachments } = messages[0];
+      assert.equal(subject, `${openPlay ? "New booking with Open Play" : "New booking"} — ETHN Courts`);
+      for (const body of [text, html]) {
+        for (const value of ["ABCDE", "Customer details", "customer@example.test", "Booking invoice", "Court 1", "Total slots: 2", "Payment method: GCash", "Booking total: ₱500.00", "Review booking", `https://example.com/admin/bookings/${bookingId}`]) {
+          assert.ok(body.includes(value), `Missing ${value}`);
+        }
+        assert.doesNotMatch(body, /payment proof|total paid|private-link|not-the-recipient@example\.test|\/checkout\/track\//i);
+      }
+      assert.ok(text.includes("Subtotal: ₱500.00"));
+      assert.match(html, /align="right"[^>]*>₱500\.00<\/td>/);
+      assert.ok(text.includes("Guest <Name>"));
+      assert.ok(html.includes("Guest &lt;Name&gt;"));
+      assert.ok(attachments.every(attachment => attachment.filename === "ethn-courts.png"));
     }
   }
 });

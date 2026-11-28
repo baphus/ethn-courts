@@ -58,5 +58,6 @@ test("payment decisions on fresh restricted local database", { skip: !url || !ad
     assert.equal((await admin.query("SELECT status FROM ethn.bookings WHERE id=$1", [rollback])).rows[0].status, "pending");
     assert.equal((await admin.query("SELECT count(*)::int AS n FROM ethn.email_outbox WHERE booking_id=$1 AND kind='booking_approved'", [first])).rows[0].n, 1);
     assert.equal((await admin.query("SELECT count(*)::int AS n FROM ethn.audit WHERE booking_id=$1 AND action='payment.approve'", [first])).rows[0].n, 1);
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM ethn.notifications WHERE event_key=$1", [`booking_confirmed:${first}`])).rows[0].n, 0);
   } finally { await pool.end(); await admin.end(); }
 });

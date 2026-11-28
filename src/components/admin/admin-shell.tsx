@@ -2,8 +2,10 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import NextTopLoader from "nextjs-toploader";
-import { usePathname, useRouter } from "next/navigation";
-import { toast } from "sonner";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import AdminSidebar from "./admin-sidebar";
@@ -17,7 +19,6 @@ interface Props {
 }
 
 type SidebarCounts = { pendingBookings: number; totalNotifications: number; unreadNotifications: number; unreadSummary: { label: string; count: number }[] };
-const unreadToastId = "staff-unread-summary";
 const countsInterval = 120_000;
 const SidebarActivity = createContext<{
   counts: SidebarCounts | null;
@@ -31,23 +32,15 @@ export default function AdminShell({ email, name, className, children }: Props) 
   const latest = useRef<{ counts: SidebarCounts; at: number } | null>(null);
   const lastStart = useRef(-Infinity);
   const timer = useRef<number | undefined>(undefined);
-  const router = useRouter();
   const pathname = usePathname();
+  const [unreadSummary, setUnreadSummary] = useState<SidebarCounts | null>(null);
   const summaryPending = useRef(false);
   const showSummary = useCallback((nextCounts: SidebarCounts) => {
     if (!summaryPending.current) return;
     summaryPending.current = false;
     try { sessionStorage.removeItem("ethn:show-unread-after-login"); } catch { /* Storage is optional. */ }
-    const count = nextCounts.unreadNotifications;
-    if (count > 0) toast(`${count} unread notification${count === 1 ? "" : "s"}`, {
-      id: unreadToastId,
-      description: nextCounts.unreadSummary.map(({ label, count }) => `${label}: ${count}`).join(" · "),
-      duration: Infinity,
-      dismissible: true,
-      closeButton: true,
-      action: { label: "Open unread inbox", onClick: () => router.push("/admin/notifications?unread=1") },
-    });
-  }, [router]);
+    if (nextCounts.unreadNotifications > 0) setUnreadSummary(nextCounts);
+  }, []);
   const fetchCounts = useCallback(() => {
     if (request.current) return request.current.done;
     const controller = new AbortController();
@@ -105,7 +98,7 @@ export default function AdminShell({ email, name, className, children }: Props) 
     }
     return () => {
       summaryPending.current = false;
-      toast.dismiss(unreadToastId);
+      setUnreadSummary(null);
     };
   }, [pathname, showSummary, syncCounts]);
 
@@ -131,9 +124,17 @@ export default function AdminShell({ email, name, className, children }: Props) 
         <SidebarInset className="admin-frame min-w-0 overflow-x-clip">
           <div className="admin-workspace flex min-w-0 flex-1 flex-col gap-4 overflow-x-clip p-4 md:p-6">
             <div className="flex items-center gap-1 self-start md:hidden">
-              <SidebarTrigger aria-label="Open sidebar" />
+              <SidebarTrigger aria-label="Open sidebar" className="size-11" />
               <ThemeToggle />
             </div>
+            {unreadSummary && <div className="flex items-start gap-2 rounded-xl border bg-card p-3">
+              <div className="min-w-0 flex-1">
+                <p role="status" className="font-semibold">{unreadSummary.unreadNotifications} unread notification{unreadSummary.unreadNotifications === 1 ? "" : "s"}</p>
+                <p className="wrap-anywhere text-xs text-muted-foreground">{unreadSummary.unreadSummary.map(({ label, count }) => `${label}: ${count}`).join(" · ")}</p>
+                <Link href="/admin/notifications?unread=1" className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline underline-offset-4">Open unread inbox</Link>
+              </div>
+              <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0" aria-label="Dismiss unread summary" onClick={() => setUnreadSummary(null)}><X /></Button>
+            </div>}
             {children}
           </div>
         </SidebarInset>

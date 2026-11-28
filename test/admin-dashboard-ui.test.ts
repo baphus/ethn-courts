@@ -4,12 +4,12 @@ import { readFileSync } from 'node:fs';
 
 const source = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
 
-test('dashboard leads with approved statuses and keeps full finance reporting off the dashboard', () => {
+test('dashboard leads with confirmed and pending counts and keeps full finance reporting off the dashboard', () => {
   const page = source('src/app/admin/page.tsx');
   assert.doesNotMatch(page, /aria-label="Needs attention"|Needs payment review/);
   const statuses = page.match(/<section aria-label="Today booking status"[\s\S]*?<\/section>/)?.[0] ?? '';
-  for (const state of ['confirmed', 'completed']) assert.match(statuses, new RegExp(`"${state}"`));
-  assert.doesNotMatch(statuses, /"expired"/);
+  assert.match(statuses, /"confirmed"/);
+  assert.doesNotMatch(statuses, /"(?:completed|expired)"/);
   assert.match(statuses, /data\?\.pendingReview && .*<StatusBadge state="pending"/);
   assert.match(page, /href="\/admin\/bookings\?status=pending"/);
   assert.match(page, /No bookings awaiting review/);
@@ -22,7 +22,9 @@ test('dashboard leads with approved statuses and keeps full finance reporting of
   assert.match(page, /<StatusBadge state=\{row\.status\}/);
   assert.match(page, /courtView \? <DashboardCourtView overview=\{data\}/);
   assert.match(page, /<ViewToggle courtView=\{courtView\} onChange=\{setCourtView\}/);
-  assert.match(source("src/components/admin/view-toggle.tsx"), /aria-pressed/);
+  const viewToggle = source('src/components/admin/view-toggle.tsx');
+  assert.match(viewToggle, /aria-pressed/);
+  assert.doesNotMatch(viewToggle, /\bfixed\b/);
   assert.match(page, /const owner = useDashboardOwner\(\)/);
   assert.match(page, /\{!owner && !data \?[^\n]+LoadingAnimation/);
   assert.match(statuses, /<Skeleton /);

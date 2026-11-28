@@ -38,13 +38,13 @@ export function UpcomingSchedule() {
       const groups = periods.map(p => ({ ...p, items: shown.filter(i => periodOf(i) === p.key) })).filter(g => g.key !== "overnight" || g.items.length);
       return <>
         <div className="mb-3"><Segmented label="Schedule range" value={tab} onChange={setTab} options={[{ value: "today", label: `Today · ${count("today")}` }, { value: "tomorrow", label: `Tomorrow · ${count("tomorrow")}` }, { value: "week", label: `Next 7 days · ${count("week")}` }]} /></div>
-        <div className="grid gap-4 md:grid-cols-3">{groups.map(g => <div key={g.key} className="min-w-0">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-4">{groups.map(g => <div key={g.key} className="min-w-0">
           <p className="mb-2 flex items-baseline justify-between text-[11px] font-medium uppercase tracking-wide text-muted-foreground"><span>{g.label}</span><span className="font-normal normal-case">{g.hint}</span></p>
           {g.items.length === 0 ? <p className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">Nothing scheduled</p> : <ul className="space-y-2">{g.items.map((item, i) => <li key={item.id} className="cv-rise" style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}>
             <Link href={`/admin/bookings/${encodeURIComponent(item.bookingId)}`} className="block rounded-lg border bg-background p-3 transition duration-200 motion-safe:hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-2 focus-visible:outline-primary">
-              <div className="flex items-center gap-2"><Avatar name={item.guestName || "Guest"} size="sm" /><span className="min-w-0 flex-1 truncate text-sm font-medium">{item.guestName || "Guest"}</span><StatusBadge state={item.status} /></div>
+              <div className="flex flex-wrap items-center gap-2"><Avatar name={item.guestName || "Guest"} size="sm" /><span className="min-w-0 flex-1 wrap-anywhere text-sm font-medium">{item.guestName || "Guest"}</span><StatusBadge state={item.status} /></div>
               <p className="mt-2 flex items-center gap-1.5 text-sm font-semibold tabular-nums">{tab === "week" && <span className="mr-1 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">{dayLabel(item.operatingDate)}</span>}{formatScheduleRange(item.startsAt, item.endsAt, item.operatingDate)}</p>
-              <p className="mt-0.5 truncate text-xs text-muted-foreground">{item.courts.join(", ")}</p>
+              <p className="mt-0.5 wrap-anywhere text-xs text-muted-foreground">{item.courts.join(", ")}</p>
             </Link>
           </li>)}</ul>}
         </div>)}</div>

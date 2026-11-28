@@ -75,14 +75,12 @@ test("editing an expense to zero rolls back before updating it", async () => {
   assert.equal(db.calls.at(-1), "ROLLBACK");
 });
 
-test("both sales amount fields accept centavos and reject too many decimals", () => {
+test("shared add/edit sale amount accepts centavos and rejects too many decimals", () => {
   const source = readFileSync(new URL("../src/app/admin/finance/sales.tsx", import.meta.url), "utf8");
-  const patterns = [...source.matchAll(/pattern="([^"]+)"/g)];
-  assert.equal(patterns.length, 2);
-  for (const [, pattern] of patterns) {
-    const amount = new RegExp(`^(?:${pattern})$`, "v");
-    assert(amount.test("125"));
-    assert(amount.test("125.50"));
-    assert(!amount.test("125.500"));
-  }
+  const amountField = source.match(/<Input name="amount"[^>]*pattern="([^"]+)"/);
+  assert(amountField);
+  const amount = new RegExp(`^(?:${amountField[1]})$`, "v");
+  assert(amount.test("125"));
+  assert(amount.test("125.50"));
+  assert(!amount.test("125.500"));
 });

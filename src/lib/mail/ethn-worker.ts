@@ -51,6 +51,25 @@ function slotPrice(item: { interval_minutes: number; hourly_rate: string; amount
 }
 
 type EmailContent = Parameters<typeof renderEthnEmailHtml>[0];
+type InvoiceItem = ScheduleItem & {
+  duration_minutes: number; interval_minutes: number; hourly_rate: string; amount: string;
+  booking_date: string; method_name: string | null; guest_name: string | null; guest_email: string | null;
+  booking_code: string | null; booking_total: string;
+};
+const ownerNoticeKind = "booking_owner_proof_submitted";
+
+function invoiceSections(invoice: InvoiceItem[], title: string, total: string, amountLabel = "Booking total"): EmailContent["sections"] {
+  if (!invoice.length) return [];
+  const slots = invoice.map(item => gridSlotCount(item.duration_minutes, item.interval_minutes));
+  return [{ title, lines: [
+    `Booking date: ${formatDisplayDate(invoice[0].booking_date)}`,
+    ...invoice.map((item, index) => `${item.court} · ${invoiceTimeRange(item.booking_date, item.starts_at, item.ends_at)}\n${item.duration_minutes} min · ${invoiceSlotRate(item.duration_minutes, item.interval_minutes, item.hourly_rate)}${slotPrice(item, slots[index])} · Subtotal: ${invoiceMoney(item.amount)}`),
+    `Total slots: ${slots.every(count => count !== undefined) ? slots.reduce((total, count) => total + count, 0) : "Unavailable"}`,
+  ] }, { title: "Payment", lines: [
+    ...(invoice[0].method_name ? [`Payment method: ${invoice[0].method_name}`] : []),
+    `${amountLabel}: ${invoiceMoney(total)}`,
+  ] }];
+}
 
 let logoImage: Promise<Buffer | null> | undefined;
 
@@ -121,11 +140,9 @@ export async function drainEthnOutbox(pool: Pick<Pool, "connect" | "query">, tra
       }
     }
     stage = "invoice lookup";
-    const invoice = claims.some(row => Object.hasOwn(notices, row.kind)) ? (await client.query<ScheduleItem & {
-      duration_minutes: number; interval_minutes: number; hourly_rate: string; amount: string;
-      booking_date: string; method_name: string | null; guest_name: string | null; guest_email: string | null;
-    }>(`SELECT c.name AS court, i.starts_at, i.ends_at, i.duration_minutes, i.interval_minutes,
+    const invoice = claims.some(row => row.kind === ownerNoticeKind || Object.hasOwn(notices, row.kind)) ? (await client.query<InvoiceItem>(`SELECT c.name AS court, i.starts_at, i.ends_at, i.duration_minutes, i.interval_minutes,
         i.hourly_rate::text, i.amount::text, b.operating_date::text AS booking_date, b.guest_name, b.guest_email,
+        b.tracking_code AS booking_code, b.total::text AS booking_total,
         COALESCE(m.value->>'name', pm.name, CASE p.method WHEN 'cash' THEN 'Cash' WHEN 'gcash' THEN 'GCash' ELSE p.method END) AS method_name
       FROM ethn.booking_items i JOIN ethn.bookings b ON b.id = i.booking_id JOIN ethn.courts c ON c.id = i.court_id
       LEFT JOIN LATERAL (SELECT method FROM ethn.payments WHERE booking_id = b.id AND extension_id IS NULL
@@ -158,18 +175,26 @@ export async function drainEthnOutbox(pool: Pick<Pool, "connect" | "query">, tra
         return transport.sendMail({ from: { name: "ETHN Courts", address: config.from }, to, ...message, messageId: `<${row.id}@${origin.hostname.replace(/^\[|\]$/g, "")}>` });
       };
       try {
-        if (row.kind === "booking_owner_proof_submitted" && typeof p?.ownerId === "string" && uuid.test(p.ownerId)) {
+        if (row.kind === ownerNoticeKind && typeof p?.ownerId === "string" && uuid.test(p.ownerId)) {
           deliveryStage = "owner lookup";
           if (!config.ownerEmail) throw new Error("OWNER_LOOKUP_UNAVAILABLE");
           const owner = await pool.query("SELECT 1 FROM ethn.staff_access WHERE user_id=$1 AND enabled AND role='owner'", [p.ownerId]);
           const email = owner.rows.length ? await config.ownerEmail(p.ownerId) : null;
           if (isEthnMailAddress(email)) {
             deliveryStage = "message rendering";
+            const booking = invoice[0];
+            if (!booking) throw new Error("BOOKING_INVOICE_UNAVAILABLE");
+            const sections: EmailContent["sections"] = [];
+            if (booking.booking_code) sections.push({ title: "Booking code", lines: [booking.booking_code] });
+            if (booking.guest_name && booking.guest_email) {
+              sections.push({ title: "Customer details", lines: [`Name: ${booking.guest_name}`, `Email: ${booking.guest_email}`] });
+            }
+            sections.push(...invoiceSections(invoice, "Booking invoice", booking.booking_total));
             await send(email, await renderEmail({
-              title: p.openPlay === true ? "New booking with Open Play" : "Payment proof submitted",
-              preheader: "A booking is ready for payment review.",
-              status: "A customer submitted payment proof. Sign in to review the booking before confirming it.",
-              audience: "Owner notification", sections: [], links: [], footer,
+              title: p.openPlay === true ? "New booking with Open Play" : "New booking",
+              preheader: "A new booking is ready for review.",
+              status: "A new booking is ready for review. Sign in to review it before confirming.",
+              audience: "Owner notification", sections, links: [], footer,
               action: { label: "Review booking", href: new URL(`/admin/bookings/${config.bookingId}`, origin).href },
             }));
             status = "sent";
@@ -186,16 +211,7 @@ export async function drainEthnOutbox(pool: Pick<Pool, "connect" | "query">, tra
             sections.push({ title: "Customer details", lines: [`Name: ${customer.guest_name}`, `Email: ${p.email}`] });
           }
           if (invoice.length) {
-            const slots = invoice.map(item => gridSlotCount(item.duration_minutes, item.interval_minutes));
-            sections.push({ title: approved ? "Booking invoice" : "Booking breakdown", lines: [
-              `Booking date: ${formatDisplayDate(invoice[0].booking_date)}`,
-              ...invoice.map((item, index) => `${item.court} · ${invoiceTimeRange(item.booking_date, item.starts_at, item.ends_at)}\n${item.duration_minutes} min · ${invoiceSlotRate(item.duration_minutes, item.interval_minutes, item.hourly_rate)}${slotPrice(item, slots[index])} · Subtotal: ${invoiceMoney(item.amount)}`),
-              `Total slots: ${slots.every(count => count !== undefined) ? slots.reduce((total, count) => total + count, 0) : "Unavailable"}`,
-            ] });
-            sections.push({ title: "Payment", lines: [
-              ...(invoice[0].method_name ? [`Payment method: ${invoice[0].method_name}`] : []),
-              `${notice.amount ?? "Booking total"}: ${invoiceMoney(p.total as string)}`,
-            ] });
+            sections.push(...invoiceSections(invoice, approved ? "Booking invoice" : "Booking breakdown", p.total as string, notice.amount));
           } else if (notice.amount) {
             sections.push({ title: notice.amount, lines: [invoiceMoney(p.total as string)] });
           }

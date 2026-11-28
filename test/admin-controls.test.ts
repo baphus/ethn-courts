@@ -6,7 +6,7 @@ const source = (path: string) => readFileSync(new URL(`../src/${path}`, import.m
 
 test("changing an internal booking date confirms before clearing court selections", () => {
   const booking = source("app/admin/bookings/new/new-booking.tsx");
-  assert.match(booking, /onValueChange=\{async value => \{[^\n]*!await confirm\("Changing the date clears selected hours\.[^\n]*return; setSelection\(\{\}\);[^\n]*setDate\(next\)/);
+  assert.match(booking, /<BookingDateStrip[^\n]*onChange=\{async value => \{[^\n]*!await confirm\("Changing the date clears selected hours\.[^\n]*return; setSelection\(\{\}\);[^\n]*setDate\(value\)/);
 });
 
 test("expense fields retain native form names and paid-date constraints", () => {

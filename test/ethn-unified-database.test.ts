@@ -108,7 +108,7 @@ test('unified booking restricted SQL transactions', {skip:!url||!adminUrl},async
   const [approved, ownerNotice, refunded, submission]=onlineNotices;
    assert.deepEqual(ownerNotice.payload, { ownerId: actor, openPlay: false });
    const inbox = (await listInbox(pool,verify)).filter(item=>item.link===`/admin/bookings/${checkout.checkoutId}`);
-   assert.deepEqual(inbox.map(item=>item.kind).sort(), ['booking_confirmed','proof_submitted','refund_recorded']);
+   assert.deepEqual(inbox.map(item=>item.kind).sort(), ['proof_submitted','refund_recorded']);
    assert.ok(inbox.every(item=>item.booking?.customerName==='Online guest' && item.booking.reference===submission.payload.code && item.booking.amount==='400.00' && item.booking.slots.length===2));
    assert.equal(inbox.find(item=>item.kind==='refund_recorded')?.booking?.amountKind,'refund_amount');
    assert.ok(inbox.every(item => item.booking?.customerEmail === 'test@example.test'));

@@ -29,8 +29,8 @@ export function Card({ title, subtitle, action, children, className = "" }: { ti
 }
 
 export function Segmented<T extends string>({ value, onChange, options, label, disabled }: { value: T; onChange: (value: T) => void; options: { value: T; label: string }[]; label: string; disabled?: boolean }) {
-  return <div role="group" aria-label={label} className="inline-flex rounded-lg border bg-muted/40 p-0.5 text-xs">
-    {options.map(o => <button key={o.value} type="button" aria-pressed={value === o.value} disabled={disabled} onClick={() => onChange(o.value)} className={`rounded-md px-2.5 py-1 font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary ${value === o.value ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{o.label}</button>)}
+  return <div role="group" aria-label={label} className="inline-flex max-w-full flex-wrap rounded-lg border bg-muted/40 p-0.5 text-xs">
+    {options.map(o => <button key={o.value} type="button" aria-pressed={value === o.value} disabled={disabled} onClick={() => onChange(o.value)} className={`min-h-11 rounded-md px-2.5 py-1 font-medium transition-colors sm:min-h-8 focus-visible:outline-2 focus-visible:outline-primary ${value === o.value ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{o.label}</button>)}
   </div>;
 }
 
