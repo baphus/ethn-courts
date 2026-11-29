@@ -1,44 +1,39 @@
-# ETHN audit read contract
+# ETHN Activity Logs read contract
 
-Implemented owner-only `GET /api/ethn/admin/activity`. Audit table is `ethn.audit(id bigint, booking_id uuid nullable, actor text, action text, detail jsonb nullable, created_at timestamptz)`. Migration `db/ethn/0016_audit_read.sql` grants only named-column SELECT to `ethn_checkout` and adds SELECT RLS policy. Runtime owner authorization remains mandatory. Migration is for fresh chain or separately reviewed upgrade; never run against existing data without approval.
+Updated 2026-11-29. Owner-only `GET /api/ethn/admin/activity`, private/no-store. Active UI: `/admin/activity` mounts `activity-log.tsx` and `activity-timeline.tsx`. Older `audit-table.tsx` is not active.
 
-Authorization requires a currently authenticated, enabled `owner` row in `ethn.staff_access`; disabled/staff/unknown identities are denied before audit data access. Responses private, no-store.
+## Authorization and storage
 
-## Query and response
+Current authenticated enabled Owner required before reading audit data or resolving Owner names. Restricted `ethn_checkout` runtime role remains mandatory. Existing `ethn.audit` insert/select grants and RLS are reused; no migration or new grants introduced. Logs remain read-only. No export, page-view, private-proof-read, failed-request or click instrumentation added.
 
-`GET /api/ethn/admin/activity?from=YYYY-MM-DD&to=YYYY-MM-DD&action=<allowlisted-action>&q=<booking-UUID-or-action>&page=1&limit=20`
+Owner display names/email fallback come from existing server-only same-project Auth lookup. Lookup failures use Owner fallback and do not expose errors. Names are current identity enrichment, not historical name snapshots. Customer names and schedule context come from authorized booking joins. Court, sale description and expense title are current resource labels, not reconstructed historical values. Deletion can remove context. No raw Auth metadata or customer contact details returned.
 
-- `from` inclusive, `to` inclusive, both optional; strict real `YYYY-MM-DD`, reject duplicates, malformed dates, `from > to`, or range over 93 calendar days when both supplied. Filter `created_at` by Manila calendar day (not booking operating date), using `[Manila midnight(from), Manila midnight(to + 1 day))`; document this distinction. No implicit current-day filter.
-- `action` is one exact action from static list below; reject unknown/duplicate parameter. `q` max 36 ASCII chars; accept only a complete canonical UUID (search `booking_id`) or exact allowlisted action (search `action`). No substring search over actor/detail/JSON.
-- `page` positive decimal integer, default 1, max 1000; `limit` positive decimal integer, default 20, max 50. Reject duplicate, signs, whitespace, decimals, overflow. Stable order `created_at DESC, id DESC`. Count and page query share filters/snapshot. Page cap bounds deep-offset work to at most 50,000 rows.
-- Return `{rows, page, limit, total, actions}`. `actions` is the static allowlist, never derived from DB. Each row `{id:string, occurredAtISO:string, action:string, label:string, actorLabel:'Staff'|'Customer'|'System', actorId:string|null, bookingId:string|null, summary:string, detail:object}`. Bigint `id` is decimal string; timestamps UTC ISO; UUIDs canonical strings. No raw actor/detail and no database error text. Unknown actions map to action `unknown`, label `Activity`, summary `Recorded activity`, detail `{}`.
-- Keep queries parameterized; `q` UUID searches only `booking_id`; exact action search filters action. `no-store`, appropriate origin/auth checks for session read, bounded DB work. No tracking token, customer hash, proof, storage key/path, payment reference, or raw audit JSON in response, logs, errors, or HTML.
+## Query
 
-## Action allowlist and explicit projection
+`from`, `to`: inclusive real Manila event dates, not booking dates. Both supplied: at most 93 calendar days. No implicit current-day restriction.
 
-Known INSERT callsites For each action, construct output from named keys and validated values; strip all other keys. UUID fields require canonical UUID; string fields/enums use exact bounded allowlists; version strings are bounded decimal strings. Invalid/missing fields become omitted or safe generic summary, never trigger raw fallback. Unknown actions render generic label `Activity`, summary `Recorded activity`, `detail:{}`.
+`q`: trimmed readable search, max 100 characters; reject controls/empty strings. Literal case-insensitive substring match against booking customer names, current resource labels, resolved Owner names and readable action verbs. Escape SQL LIKE wildcards. No arbitrary detail/JSON, email/phone, reference, proof, hash or capability search. Old missing context cannot match. This replaces UUID/action-code search.
 
-| action | Safe detail projection | Safe summary |
-|---|---|---|
-| `checkout` | `total` only if exact nonnegative decimal string (bounded digits/scale); `settingsVersion` bounded decimal string | `Booking checkout created` |
-| `booking.submit` | `outcome` only `pending\|payment_exception` | `Booking submitted` |
-| `proof.reserve` | none; omit `reservationId` | `Payment proof reserved` |
-| `payment.approve`, `payment.reject` | none; omit `paymentId` | `Payment approved` / `Payment rejected` |
-| `exception.review` | none; omit `paymentId` | `Payment exception reviewed` |
-| `hours.update` | `oldVersion`,`newVersion` bounded decimal strings; `courtIds` array max 100 decimal IDs, each 1–12 digits | `Court hours updated` |
-| `settings.update` | same version/court ID projection as hours | `Settings updated` |
-| `calendar.block.create` | `blockId` UUID, `courtId` 1–12 digit decimal, `kind` only `maintenance\|private` | `Calendar block created` |
-| `calendar.block.release` | `blockId` UUID, `courtId` decimal | `Calendar block released` |
-| `walkin.create` | `courtId` decimal; `startsAt`,`endsAt` valid ISO timestamps; omit `total`, `method` | `Walk-in booking created` |
-| `staff.update` | `userId` UUID; `oldRole`,`newRole` only `owner\|staff\|null`; `oldEnabled`,`newEnabled` boolean or null | `Staff access updated` |
+`actor`: `owner|customer|system|unavailable`. `owner`: canonical target Owner UUID for internal filtering only. `category`: registry category. `action`: exact registered event code. Unknown, empty or duplicated parameters rejected. Actor/Owner/category/action filters combine with AND; UI clears dependent action/Owner selections when their parent filter changes.
 
-Projection stays explicit as writers evolve. Never return walk-in `total`/`method`, payment identifiers/references, arbitrary action/detail values, or actor text/hash. `staff.update` may include validated target `userId` (owner-approved policy); `booking_id` is safe booking identifier, not tracking capability. Actor values are text, not UUID evidence: join only exact actor text to `staff_access.user_id::text` rows whose role is `owner` or `staff`, regardless of enabled status, to label historical staff actors. Emit verified staff UUID as `actorId`. For unmatched actor on known customer-origin actions (`checkout`, `booking.submit`, `proof.reserve`), emit `Customer`/null. All other unmatched actors emit `System`/null. Never parse actor text as UUID, even if UUID-shaped.
+`page`: default 1, maximum 1000. `limit`: default 20, maximum 50. Stable `created_at DESC,id DESC`; count/page share repeatable-read snapshot. Queries parameterized; no raw DB errors. Current search/count may scan history; pagination bounds returned rows, not scanned rows. Revisit indexing/query plans with measured volume.
 
-## Test plan before implementation acceptance
+## Response and safe projection
 
-- Auth: owner allow; staff allow/deny per decision; anonymous, disabled, stale/revoked identity denied before audit query. Verify DB role flags/grants and RLS using restricted `ethn_checkout`; SELECT must be absent until narrowly approved.
-- URL validation: duplicate/unknown params, malformed/impossible dates, range cap, Manila midnight/DST-independent calendar edges, invalid/oversized pagination, UUID/action query semantics, `%`/`_` not wildcard search.
-- Projection: fixtures for every action above, null/missing/wrong-type/oversized detail values, unknown/future actions, malformed/UUID-looking actor strings, staff/customer/system classification. Assert exact output keys and no raw actor/detail, hashes, IDs from detail, PII, money/references except specified checkout total, private proof/storage/tracking values.
-- Ordering/pagination/count consistency; timestamps and bigint serialization; empty results; no-store and safe generic DB failures. Assert no query reads or logs serialize raw JSON.
+Returns `{rows,page,limit,total,actions,owners}`. Actions/category/verbs owned by `src/lib/admin/activity-events.ts`. Owner options contain internal IDs and safe labels; IDs never displayed as labels. Rows retain internal event/booking IDs for stable keys and authorized navigation, action code and older explicit `detail` projection for compatibility. UI renders only readable fields: `actorName`, `actorLabel`, `label`, `summary`, `context`, `category`, `facts`, `occurredAt`.
 
-Scope audit: inspected current callsites in booking, admin settings/hours/payment/exception/calendar/walk-in/staff services; no callsite changes proposed. This document intentionally does not define UI, code, schema, or deploy work.
+Display text is length/control checked and UUID substrings redacted. No raw actor, arbitrary audit JSON, transfer/payment references, tracking capabilities, credentials, private proof/storage paths, account numbers, or customer email/phone. Existing detail allowlist remains explicit; it is not rendered. Unknown actions become generic recorded activity with no detail/facts.
+
+Only verified staff membership matches actor text. Current Owner actions display Owner. Customer checkout/submission/proof-reservation actions display Customer unless verified staff actor. Only literal known `system` actor displays System; unmatched actors display Actor unavailable, never inferred automation.
+
+Safe facts include selected decimal amounts for checkout/internal/walk-in/expense/refund events; selected booking decision reasons; access enabled/disabled; Open Play visibility; and bounded court-name/hourly-rate changes for new `settings.update` events. Amount sources are action-specific; sale writer stores cents, so sale values are not blindly treated as peso decimals. Refund wording explicitly says external recording, not an ETHN transfer. Proof reservation is not presented as successful upload.
+
+New settings changes capture safe name/rate before/after values in existing transaction; old events show Detailed changes not recorded. Other workflows retain existing writer payloads and truthful generic detail fallbacks. No claim of historical before/after reconstruction or complete mutation instrumentation.
+
+## UI
+
+Everyone default. Date-grouped newest-first timeline, Manila clock and exact expanded timestamp. Enter submits readable search with no Search button. Existing popover contains Who (actor/Owner), What (category/action), When (dates), Apply/Clear footer. Combobox uses installed Base UI plus house Input/tokens; dates/buttons/pagination reuse existing components. No new dependency, comments, saved views, live feed or retention job.
+
+## Verification boundaries
+
+Focused tests cover projection/registry, safe changes, service query/auth/validation, server-rendered timeline/search and Manila day grouping. Conditional database test needs separately authorized disposable target; skipped test is not DB verification. Browser acceptance, restricted-role joins/query plans, keyboard/mobile combobox interactions and real Auth enrichment require separate verification. No production data or hosted operations authorized by this change.

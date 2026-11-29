@@ -30,7 +30,7 @@ const venueSettings: NavItem[] = [
   { href: "/admin/courts", label: "Courts", icon: Building2 },
   { href: "/admin/timing", label: "Timing policy", icon: Clock },
   { href: "/admin/owner-access", label: "Owner access", icon: Users },
-  { href: "/admin/activity", label: "Activity history", icon: ScrollText },
+  { href: "/admin/activity", label: "Activity Logs", icon: ScrollText },
 ];
 
 export default function AdminSidebar({ email, name, counts }: { email: string; name: string | null; counts: { pendingBookings: number; unreadNotifications: number } | null }) {

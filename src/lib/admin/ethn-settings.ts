@@ -68,7 +68,10 @@ export async function putSettings(pool: Pick<Pool, "connect">, verify: StaffVeri
     const changedHours: string[] = [];
     for (const c of input.courts) for (const r of c.rates) if (hours.find(h => h.id === r.hoursId).hourly_rate !== r.hourlyRate) { await client.query("UPDATE ethn.court_hours SET hourly_rate=$2 WHERE id=$1", [r.hoursId, r.hourlyRate]); changedHours.push(r.hoursId); }
     const version = (await client.query("UPDATE ethn.settings SET merchant=$1, version=version+1 WHERE singleton RETURNING version::text", [input.merchant])).rows[0].version;
-    await client.query("INSERT INTO ethn.audit (actor, action, detail) VALUES ($1,'settings.update',$2::jsonb)", [actor, JSON.stringify({ oldVersion: input.version, newVersion: version, courtIds: changed.map(c => c.id), hoursIds: changedHours })]);
+    await client.query("INSERT INTO ethn.audit (actor, action, detail) VALUES ($1,'settings.update',$2::jsonb)", [actor, JSON.stringify({ oldVersion: input.version, newVersion: version, courtIds: changed.map(c => c.id), hoursIds: changedHours, changes: input.courts.flatMap(c => [
+      ...(courts.find(row => row.id === c.id).name !== c.name ? [{ field: "Court name", target: c.name, before: courts.find(row => row.id === c.id).name, after: c.name }] : []),
+      ...c.rates.filter(r => hours.find(h => h.id === r.hoursId).hourly_rate !== r.hourlyRate).map(r => ({ field: "Hourly rate", target: c.name, before: hours.find(h => h.id === r.hoursId).hourly_rate, after: r.hourlyRate })),
+    ]) })]);
     committing = true; await client.query("COMMIT"); return { version };
   } catch (error) {
     if (committing) discard = true; else if (transaction) { try { await client.query("ROLLBACK"); } catch { discard = true; } }

@@ -37,6 +37,17 @@ export async function getStaffNotificationEmail(userId: string): Promise<string 
   return user?.email_confirmed_at && !isDeactivated(user) ? user.email ?? null : null;
 }
 
+// Bounded, server-only identity enrichment; unavailable Auth must not hide audit history.
+export async function getAuditOwnerNames(ids: string[]): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  for (let offset = 0; offset < ids.length; offset += 5) {
+    await Promise.all(ids.slice(offset, offset + 5).map(async id => {
+      try { const user = await getAuthUser(id); const label = user && (nameOf(user) || user.email); if (label) names.set(id, label); } catch { /* Historical identity unavailable. */ }
+    }));
+  }
+  return names;
+}
+
 export async function authUserExists(userId: string): Promise<boolean> {
   return !!(await getAuthUser(userId));
 }
