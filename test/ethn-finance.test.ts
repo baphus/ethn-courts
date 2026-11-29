@@ -78,7 +78,13 @@ test("finance reads and immutable expense entries on fresh restricted database",
     assert.equal(workbook.entries[4].reference, saleId);
     assert.equal(workbook.entries[4].cashDelta, "-25.00");
     assert.equal(workbook.entries[4].gcashDelta, "20.00");
-    assert.doesNotMatch(JSON.stringify(workbook), /Not exported|Private bank reference|customer|email|tracking/i);
+    assert.equal(workbook.bookings.length, 1);
+    assert.equal(workbook.bookings[0].receipts, "900.00");
+    assert.equal(workbook.bookings[0].refunds, "900.00");
+    assert.equal(workbook.bookings[0].receiptDates, "2026-11-21");
+    assert.deepEqual(workbook.paymentMethods, overview.paymentMethods);
+    assert.deepEqual(workbook.expenseCategories, overview.expenseCategories);
+    assert.doesNotMatch(JSON.stringify(workbook), /Not exported|Private bank reference|email|tracking/i);
     assert.deepEqual(overview.previous, { from: "2026-11-20", to: "2026-11-20", bookingPayments: "0.30", otherSales: "0.00", expenses: "100.30", refunds: "0.00", net: "-100.00" });
     assert.equal(overview.daily.length, 1);
     await assert.rejects(getFinanceExport(pool, async () => staff, "2026-11-20", "2026-11-21"), /FORBIDDEN/);

@@ -127,10 +127,10 @@ async function buildCashOverview(c: PoolClient, from: string, to: string, priorF
   };
 }
 
-export async function listCollectionMethods(c: PoolClient, from: string, to: string, includeSales = false) {
+export async function listCollectionMethods(c: PoolClient, from: string, to: string, includeSales = false, bookingOnly = false) {
   const { rows } = await c.query<CashReport["paymentMethods"][number]>(`WITH entries AS (
     SELECT method AS id, collected_amount AS amount FROM ethn.payments
-    WHERE status='accepted' AND coalesce(received_at,verified_at) >= ($1::date::timestamp AT TIME ZONE 'Asia/Manila')
+    WHERE status='accepted'${bookingOnly ? " AND extension_id IS NULL" : ""} AND coalesce(received_at,verified_at) >= ($1::date::timestamp AT TIME ZONE 'Asia/Manila')
       AND coalesce(received_at,verified_at) < (($2::date+1)::timestamp AT TIME ZONE 'Asia/Manila')
     ${includeSales ? `UNION ALL
     SELECT method, amount FROM ethn.sales
@@ -284,8 +284,49 @@ export async function getFinanceExport(pool: Db, verify: StaffVerifier, from: st
         case 'Recorded refund': refunds += cents; break;
       }
     }
+    const paymentMethods = await listCollectionMethods(c, a, b, false, true);
+    const { rows: bookings } = await c.query<CashFinanceExport["bookings"][number]>(`WITH ${cashLedgerSource},
+      payment_entries AS (
+        SELECT p.booking_id, e.amount, e.date, p.method, p.verified_at
+        FROM (SELECT *, day::text AS date FROM entries) e JOIN ethn.payments p ON p.id=e.id
+        WHERE e.kind IN ('Booking receipt','Extension receipt')
+      ), included AS (
+        SELECT booking_id AS id FROM payment_entries
+        UNION SELECT id FROM entries WHERE kind='Recorded refund'
+      ) SELECT b.id, coalesce(b.tracking_code,b.id::text) AS code, coalesce(b.guest_name,'Not recorded') AS "customerName", b.status,
+        b.total::numeric(30,2)::text AS total,
+        coalesce(p.amount,0)::numeric(30,2)::text AS receipts,
+        coalesce(r.amount,0)::numeric(30,2)::text AS refunds,
+        coalesce(p.methods,'') AS "paymentMethods", coalesce(p.dates,'') AS "receiptDates",
+        coalesce(p.approvals,'') AS "approvalDates", coalesce(s.schedule,'') AS schedule
+      FROM included JOIN ethn.bookings b USING(id)
+      LEFT JOIN LATERAL (
+        SELECT sum(e.amount) AS amount,
+          string_agg(DISTINCT coalesce(m.name, CASE WHEN e.method='cash' THEN 'Cash' ELSE e.method END), ', ') AS methods,
+          string_agg(DISTINCT e.date, ', ' ORDER BY e.date) AS dates,
+          string_agg(DISTINCT (e.verified_at AT TIME ZONE 'Asia/Manila')::date::text, ', ' ORDER BY (e.verified_at AT TIME ZONE 'Asia/Manila')::date::text) AS approvals
+        FROM payment_entries e LEFT JOIN ethn.payment_methods m ON m.id=e.method WHERE e.booking_id=b.id
+      ) p ON true
+      LEFT JOIN LATERAL (SELECT sum(amount) AS amount FROM entries WHERE kind='Recorded refund' AND id=b.id) r ON true
+      LEFT JOIN LATERAL (
+        SELECT string_agg(c.name || ': ' || to_char(i.starts_at AT TIME ZONE 'Asia/Manila','YYYY-MM-DD HH24:MI') || ' – ' ||
+          to_char(i.ends_at AT TIME ZONE 'Asia/Manila','YYYY-MM-DD HH24:MI'), E'\\n' ORDER BY i.starts_at,c.name,i.ends_at) AS schedule
+        FROM (
+          SELECT court_id,starts_at,ends_at FROM ethn.booking_items WHERE booking_id=b.id
+          UNION ALL
+          SELECT i.court_id,i.starts_at,i.ends_at FROM ethn.extension_items i JOIN ethn.extensions e ON e.id=i.extension_id
+          WHERE e.booking_id=b.id AND e.status IN ('confirmed','completed')
+        ) i JOIN ethn.courts c ON c.id=i.court_id
+      ) s ON true
+      ORDER BY code,b.id LIMIT 50001`, [a,b]);
+    if (bookings.length > 50000) throw new Error('INVALID_INPUT');
+    const categoryTotals = new Map<string, bigint>();
+    for (const entry of entries) if (entry.category && (entry.kind === 'Expense' || entry.kind === 'Expense correction')) {
+      categoryTotals.set(entry.category, (categoryTotals.get(entry.category) ?? BigInt(0)) + cashCents(entry.amount));
+    }
+    const expenseCategories = [...categoryTotals].map(([category, amount]) => ({ category, amount: peso(amount) }));
     await c.query('COMMIT');
-    return { from:a,to:b,generated:today,totals:cashTotals(booking,sales,expenses,refunds),entries };
+    return { from:a,to:b,generated:today,totals:cashTotals(booking,sales,expenses,refunds),entries,paymentMethods,expenseCategories,bookings };
   } catch (error) { try { await c.query('ROLLBACK'); } catch {} throw error; }
   finally { c.release(); }
 }

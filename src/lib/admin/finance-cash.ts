@@ -21,12 +21,29 @@ export type CashLedgerEntry = {
   gcashDelta: string | null;
 };
 
+export type FinanceBookingExport = {
+  id: string;
+  code: string;
+  customerName: string;
+  status: string;
+  total: string;
+  receipts: string;
+  refunds: string;
+  paymentMethods: string;
+  receiptDates: string;
+  approvalDates: string;
+  schedule: string;
+};
+
 export type CashFinanceExport = {
   from: string;
   to: string;
   generated: string;
   totals: CashTotals;
   entries: CashLedgerEntry[];
+  paymentMethods: CashReport["paymentMethods"];
+  expenseCategories: CashReport["expenseCategories"];
+  bookings: FinanceBookingExport[];
 };
 
 export const cashCents = (value: string) => BigInt(value.replace(".", ""));

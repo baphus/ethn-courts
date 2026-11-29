@@ -68,7 +68,8 @@ export default function Finance() {
   const [announceSaveMessage, setAnnounceSaveMessage] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
-  const [view, setView] = useState<"cash" | "approval">("cash");
+  const [approvalOpen, setApprovalOpen] = useState(false);
+  const [records, setRecords] = useState<"sales" | "expenses">("sales");
 
   async function exportReport() {
     if (exporting) return;
@@ -79,8 +80,8 @@ export default function Finance() {
       const exported: CashFinanceExport = await response.json();
       const { default: writeXlsxFile } = await import("write-excel-file/browser");
       if (exported.from !== from || exported.to !== to || currentRange.current.from !== from || currentRange.current.to !== to) return;
-      await writeXlsxFile(buildCashWorkbook(exported)).toFile(`finance-cash-${from}_${to}.xlsx`);
-    } catch { setExportError("Could not export cash activity. Try again or choose a shorter date range."); }
+      await writeXlsxFile(buildCashWorkbook(exported)).toFile(`finance-${from}_${to}.xlsx`);
+    } catch { setExportError("Could not export Finance. Try again or choose a shorter date range."); }
     finally { setExporting(false); }
   }
 
@@ -164,15 +165,23 @@ export default function Finance() {
         </SheetContent>
       </Sheet>
       <p className="text-sm text-muted-foreground">{formatDisplayDate(from)} to {formatDisplayDate(to)}</p>
-      {view === "cash" && <Button type="button" disabled={exporting} onClick={() => void exportReport()}>{exporting ? "Exporting…" : "Download cash XLSX"}</Button>}
-      {view === "cash" && exportError && <p role="alert" className="text-sm text-red-700">{exportError}</p>}
+      <Button type="button" disabled={exporting} onClick={() => void exportReport()}>{exporting ? "Exporting…" : "Download Finance XLSX"}</Button>
+      {exportError && <p role="alert" className="text-sm text-red-700">{exportError}</p>}
     </div>
-    <nav aria-label="Finance report view" className="flex gap-2 border-b">
-      <Button variant={view === "cash" ? "secondary" : "ghost"} aria-pressed={view === "cash"} onClick={() => setView("cash")}>Cash activity</Button>
-      <Button variant={view === "approval" ? "secondary" : "ghost"} aria-pressed={view === "approval"} onClick={() => setView("approval")}>Approval report</Button>
-    </nav>
-    {view === "cash" ? <CashActivity from={from} to={to} /> : <ApprovalReport from={from} to={to} />}
-    <Sales from={from} to={to} onSaved={invalidate} />
+    <p className="text-xs text-muted-foreground">Receipt dates, not court play dates. XLSX includes customer names; share only with authorized recipients.</p>
+    <CashActivity from={from} to={to} />
+    <section aria-labelledby="finance-records-heading" className="space-y-4">
+    <h2 id="finance-records-heading" className="text-lg font-semibold">Records</h2>
+    <div role="tablist" aria-label="Finance records" className="flex gap-2 border-b" onKeyDown={event => {
+      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const next = event.key === "Home" ? "sales" : event.key === "End" ? "expenses" : records === "sales" ? "expenses" : "sales";
+      setRecords(next); document.getElementById(`finance-${next}-tab`)?.focus();
+    }}>
+      {(["sales", "expenses"] as const).map(value => <Button key={value} id={`finance-${value}-tab`} type="button" role="tab" aria-selected={records === value} tabIndex={records === value ? 0 : -1} variant="ghost" className={`rounded-none border-b-2 ${records === value ? "border-primary" : "border-transparent"}`} onClick={() => setRecords(value)}>{value === "sales" ? "Sales" : "Expenses"}</Button>)}
+    </div>
+    <div role="tabpanel" aria-labelledby="finance-sales-tab" hidden={records !== "sales"}><Sales from={from} to={to} onSaved={invalidate} /></div>
+    <div role="tabpanel" aria-labelledby="finance-expenses-tab" hidden={records !== "expenses"}>
     {!expenseOpen && saveMessage && <p role={announceSaveMessage ? "status" : undefined} className="text-sm text-slate-700">{saveMessage}</p>}
     {pending && !expenseOpen && <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm"><span>Review or retry the saved expense request before recording another.</span><Button onClick={() => setExpenseOpen(true)}>Resume pending expense</Button></div>}
     <div>
@@ -203,6 +212,12 @@ export default function Finance() {
       </section>
 
     </div>
+    </div>
+    </section>
+    <details className="rounded-xl border bg-card p-5" onToggle={event => setApprovalOpen(event.currentTarget.open)}>
+      <summary className="cursor-pointer font-semibold">Approval-date report</summary>
+      <div className="mt-4 space-y-4">{approvalOpen && <ApprovalReport from={from} to={to} />}</div>
+    </details>
   </main>;
 }
 
