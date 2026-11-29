@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cellWindow, hourLabel, rows, summarize, toggleHour, type Availability } from '../src/app/admin/bookings/new/selection';
+import { cellPrice, cellWindow, hourLabel, rows, summarize, toggleHour, type Availability } from '../src/app/admin/bookings/new/selection';
 
 const date = '2026-12-01';
 const now = Date.parse(`${date}T00:00:00Z`);
@@ -25,10 +25,18 @@ test('full admin hour spans a half-hour rate boundary without admitting gaps or 
   const start = now + hour;
   assert.ok(rows(split).includes(start));
   assert.ok(cellWindow(split.courts[0], start, now, 30));
+  assert.equal(cellPrice(split.courts[0], start, now, 30), '200.00');
+  assert.equal(cellPrice(split.courts[0], now + 2 * hour, now, 30), '250.00');
+  assert.equal(cellPrice(split.courts[0], start, start + 1, 30), undefined);
+  assert.equal(cellPrice({ ...split.courts[0], windows: split.courts[0].windows.map(w => ({ ...w, hourlyRate: 'invalid' })) }, start, now, 30), undefined);
   const [summary] = summarize(split, date, { '1': [start] }, now);
   assert.equal(summary.available, true);
   assert.equal(summary.eligible, true);
   assert.equal(summary.cents, BigInt(20000));
+  assert.deepEqual(summary.priceSegments.map(s => [s.startsAt.toISOString(), s.endsAt.toISOString(), s.durationMinutes, s.hourlyRate, s.amount]), [
+    [new Date(start).toISOString(), new Date(now + 1.5 * hour).toISOString(), 30, '150.00', '75.00'],
+    [new Date(now + 1.5 * hour).toISOString(), new Date(start + hour).toISOString(), 30, '250.00', '125.00'],
+  ]);
   assert.equal(summary.hourlyRate, undefined);
   const longer = summarize(split, date, { '1': [start, start + hour] }, now)[0];
   assert.equal(longer.cents, BigInt(45000));
@@ -54,14 +62,28 @@ test('continuous selection spans price windows and sums each hourly rate', () =>
   assert.equal(summarize(blocked, date, { '1': [now + hour, now + 2 * hour] }, now)[0].available, false);
 });
 
-test('selection extends adjacent hours only, removes ends, and prices courts independently', () => {
+test('separated blocks exclude occupied gaps and enforce minimum per block', () => {
+  const start = now + hour;
+  const blocked: Availability = { ...data, courts: [{ ...court, occupied: [{ startsAt: new Date(start + 2 * hour).toISOString(), endsAt: new Date(start + 3 * hour).toISOString(), state: 'confirmed' }] }] };
+  const summary = summarize(blocked, date, { '1': [start + 4 * hour, start, start + 3 * hour, start + hour] }, now);
+  assert.deepEqual(summary.map(s => [s.start, s.end, s.eligible, String(s.cents)]), [
+    [start, start + 2 * hour, true, '40000'],
+    [start + 3 * hour, start + 5 * hour, true, '40000'],
+  ]);
+  assert.deepEqual(summarize(data, date, { '1': [start, start + 3 * hour] }, now).map(s => s.eligible), [false, false]);
+});
+
+test('selection allows separated hours and middle removal, and prices courts independently', () => {
   const start = now + hour;
   let selection = toggleHour({}, '1', start).selection;
   assert.equal(summarize(data, date, selection, now)[0].eligible, false);
-  assert.ok(toggleHour(selection, '1', start + 2 * hour).error);
+  assert.equal(toggleHour(selection, '1', start + 2 * hour).error, '');
   selection = toggleHour(selection, '1', start + hour).selection;
   selection = toggleHour(selection, '1', start + 2 * hour).selection;
-  assert.ok(toggleHour(selection, '1', start + hour).error);
+  const removed = toggleHour(selection, '1', start + hour);
+  assert.equal(removed.error, '');
+  assert.deepEqual(removed.selection['1'], [start, start + 2 * hour]);
+  assert.deepEqual(summarize(data, date, removed.selection, now).map(s => s.eligible), [false, false]);
   selection = toggleHour(selection, '1', start + 2 * hour).selection;
   selection = toggleHour(selection, '2', start + hour).selection;
   selection = toggleHour(selection, '2', start + 2 * hour).selection;

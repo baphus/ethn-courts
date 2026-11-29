@@ -9,9 +9,9 @@ export function BookingInvoice({ date, items, total, paymentMethod, email, exten
       <div className="min-w-0">
         <p className="font-semibold">{item.court}</p>
         <p className="mt-1 text-muted-foreground">{invoiceTimeRange(date, item.startsAt, item.endsAt)}</p>
-        <p className="text-muted-foreground">{invoiceSlotRate(item.durationMinutes, item.intervalMinutes, item.hourlyRate)}</p>
+        <p className="text-muted-foreground">{item.durationMinutes} min · {invoiceSlotRate(item.durationMinutes, item.intervalMinutes, item.hourlyRate)}</p>
       </div>
-      <p className="shrink-0 font-semibold tabular-nums">{invoiceMoney(item.amount)}</p>
+      <p className="shrink-0 font-semibold tabular-nums"><span className="text-xs font-normal text-muted-foreground">Subtotal </span>{invoiceMoney(item.amount)}</p>
     </li>
   );
   const counts = items.map(item => gridSlotCount(item.durationMinutes, item.intervalMinutes));

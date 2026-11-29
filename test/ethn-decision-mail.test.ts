@@ -100,6 +100,23 @@ test("decision mail validates kinds and optional token without breaking submissi
   assert.doesNotMatch(messages[5].text, /Booking code/);
 });
 
+test('customer and Owner emails retain mixed-rate saved segments', async () => {
+  for (const kind of ['booking_submission', 'booking_approved', 'booking_owner_proof_submitted']) {
+    const rows = [{ id: '1', kind, payload: { email: 'guest@example.com', total: '200.00', code: 'ABCDE', trackingToken: 'a'.repeat(64), ownerId: '00000000-0000-4000-8000-000000000001' }, attempts: 0 }];
+    const invoice = [
+      { court: 'Court 1', starts_at: new Date('2026-01-01T01:00:00Z'), ends_at: new Date('2026-01-01T01:30:00Z'), hourly_rate: '150.00', amount: '75.00' },
+      { court: 'Court 1', starts_at: new Date('2026-01-01T01:30:00Z'), ends_at: new Date('2026-01-01T02:00:00Z'), hourly_rate: '250.00', amount: '125.00' },
+    ].map(item => ({ ...item, duration_minutes: 30, interval_minutes: 30, booking_date: '2026-01-01', method_name: 'GCash', guest_name: 'Guest', guest_email: 'guest@example.com', booking_code: 'ABCDE', booking_total: '200.00' }));
+    const messages: { text: string }[] = [];
+    const query = async (sql: string) => ({ rows: sql.includes('SELECT id, kind') ? rows : sql.includes('AS booking_date') ? invoice : sql.includes('staff_access') ? [{ user_id: rows[0].payload.ownerId, email: 'owner@example.com', enabled: true, role: 'owner' }] : [] });
+    await drainEthnOutbox({ query, connect: async () => ({ query, release() {} }) } as never, { sendMail: async message => { messages.push(message); } }, { bookingId, from: 'mail@example.com', appUrl: 'https://example.com', ownerEmail: async () => 'owner@example.com' });
+    assert.equal(messages.length, 1, kind);
+    assert.match(messages[0].text, /9–9:30AM[\s\S]*30 min[\s\S]*₱150.00\/hr[\s\S]*Subtotal: ₱75.00/);
+    assert.match(messages[0].text, /9:30–10AM[\s\S]*₱250.00\/hr[\s\S]*Subtotal: ₱125.00/);
+    assert.match(messages[0].text, /(?:Booking total|Total paid): ₱200.00/);
+  }
+});
+
 test("tracking exposes rejection reason only for rejected payment and booking", async () => {
   for (const [bookingStatus, paymentStatus, visible] of [["rejected", "rejected", true], ["pending", "rejected", false], ["rejected", "unverified", false]] as const) {
     const pool = { connect: async () => ({ query: async (sql: string) => ({ rows: sql.includes("FROM ethn.bookings") ? [{ id: "id", operating_date: "2026-01-01", status: bookingStatus, total: "100.00" }] : sql.includes("booking_items") ? [] : [{ method: "gcash", status: paymentStatus, claimed_amount: "100.00", review_reason: "Resubmit", private_detail: "secret" }] }), release() {} }) };

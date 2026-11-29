@@ -31,17 +31,27 @@ export function cellWindow(court: Court, start: number, now: number, interval: n
   }
   return cursor === start + HOUR ? segments : undefined;
 }
+export function cellPrice(court: Court, start: number, now: number, interval: number) {
+  const segments = cellWindow(court, start, now, interval);
+  try { return segments ? money(priceItems(segments)) : undefined; } catch { return undefined; }
+}
+
 export function toggleHour(selection: Selection, courtId: string, hour: number): { selection: Selection; error: string } {
   const selected = selection[courtId] || [];
   const index = selected.indexOf(hour);
-  if (index >= 0 && index !== 0 && index !== selected.length - 1) return { selection, error: "Remove an end hour first; a court cannot have a gap." };
-  if (index < 0 && selected.length && hour !== selected[0] - HOUR && hour !== selected[selected.length - 1] + HOUR) return { selection, error: "Select an adjacent hour; a court cannot have a gap." };
   const next = index >= 0 ? selected.filter(t => t !== hour) : [...selected, hour].sort((a, b) => a - b);
   const result = { ...selection }; if (next.length) result[courtId] = next; else delete result[courtId];
   return { selection: result, error: "" };
 }
 export function summarize(data: Availability, date: string, selection: Selection, now: number) {
-  return Object.entries(selection).map(([courtId, hours]) => {
+  return Object.entries(selection).flatMap(([courtId, selected]) => {
+    const blocks: number[][] = [];
+    for (const hour of [...new Set(selected)].sort((a, b) => a - b)) {
+      const previous = blocks[blocks.length - 1];
+      if (previous && hour === previous[previous.length - 1] + HOUR) previous.push(hour);
+      else blocks.push([hour]);
+    }
+    return blocks.map(hours => {
     const court = data.courts.find(c => c.id === courtId);
     const start = hours[0], end = hours[hours.length - 1] + HOUR;
     const windows = hours.map(h => court && cellWindow(court, h, now, data.settings.intervalMinutes));
@@ -56,8 +66,14 @@ export function summarize(data: Availability, date: string, selection: Selection
     const eligible = available && !!first && !!last && validateRanges(date, new Date(now), data.settings.anchorMinutes, data.settings.intervalMinutes, data.settings.minimumMinutes, data.settings.horizonDays, [{ courtId, start: new Date(start), end: new Date(end), opens: new Date(first.opensAt), closes: new Date(last.closesAt) }]);
     let cents: bigint | null = null; try { if (available) cents = priceItems(segments); } catch { /* invalid rate */ }
     const hourlyRate = first?.hourlyRate && segments.every(w => w.hourlyRate === first.hourlyRate) ? first.hourlyRate : undefined;
-    return { courtId, name: court?.name || courtId, start, end, hours, available, eligible, cents, hourlyRate };
-  }).sort((a, b) => a.courtId.localeCompare(b.courtId));
+    const priceSegments = cents === null ? [] : segments.map(segment => {
+      const startsAt = Math.max(start, Date.parse(segment.opensAt));
+      const endsAt = Math.min(end, Date.parse(segment.closesAt));
+      return { startsAt: new Date(startsAt), endsAt: new Date(endsAt), durationMinutes: segment.minutes, hourlyRate: segment.rate, amount: money(priceItems([segment])) };
+    });
+    return { courtId, name: court?.name || courtId, start, end, hours, available, eligible, cents, hourlyRate, priceSegments };
+    });
+  }).sort((a, b) => a.courtId.localeCompare(b.courtId) || a.start - b.start);
 }
 export function money(cents: bigint) { return `${cents / BigInt(100)}.${String(cents % BigInt(100)).padStart(2, "0")}`; }
 export function hourLabel(time: number, date: string) {

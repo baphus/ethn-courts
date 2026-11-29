@@ -4,6 +4,16 @@ import { acceptedDate, addDays, bookingDate, gridSlotCount, gridTimes, handoffRa
 import { manilaDateStr } from "../src/lib/booking/slots.ts";
 
 import { continuousRanges } from '../src/lib/booking/core';
+import { selectionPricing } from '../src/components/booking/ethn-selection';
+
+test('selection pricing returns unavailable for overflow without throwing during rendering', () => {
+  const start = '2026-01-01T00:00:00.000Z', end = '2026-01-01T02:00:00.000Z';
+  const range = { courtId: '1', window: 0, start, end, rate: '9999999999.99' };
+  assert.equal(selectionPricing([range]), null);
+  assert.deepEqual(selectionPricing([{ ...range, rate: '150.00' }]), { total: BigInt(30000), subtotals: [BigInt(30000)] });
+  assert.equal(selectionPricing([{ ...range, rate: 'bad' }]), null);
+  assert.deepEqual(selectionPricing([]), { total: BigInt(0), subtotals: [] });
+});
 
 test('customer price segments share continuous minimum and survive landing handoff', () => {
   const start = '2026-01-01T00:00:00.000Z', middle = '2026-01-01T01:00:00.000Z', end = '2026-01-01T02:00:00.000Z';

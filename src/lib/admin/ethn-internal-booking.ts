@@ -20,8 +20,8 @@ function parseRanges(value: unknown) {
   const from = new Date(start), to = new Date(end);
   if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || from.toISOString() !== start || to.toISOString() !== end || from.getTime() % hourMs || to.getTime() % hourMs || to <= from) throw new Error('INVALID_INPUT');
   return {courtId, start, end};
- }).sort((a,b) => a.courtId.length - b.courtId.length || a.courtId.localeCompare(b.courtId));
- if (new Set(ranges.map(range => range.courtId)).size !== ranges.length) throw new Error('INVALID_INPUT');
+ }).sort((a,b) => a.courtId.length - b.courtId.length || a.courtId.localeCompare(b.courtId) || a.start.localeCompare(b.start));
+ if (ranges.some((range, i) => i > 0 && range.courtId === ranges[i - 1].courtId && range.start < ranges[i - 1].end)) throw new Error('INVALID_INPUT');
  return ranges;
 }
 

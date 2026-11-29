@@ -17,8 +17,11 @@ test('internal booking needs no hold or reference/time; retains chosen method',(
  assert.throws(()=>validateInternalBooking({...input,method:'Cash<script>'}),/INVALID_INPUT/);
  assert.throws(()=>validateInternalBooking({...input,receivedAt:'wrong'}),/INVALID_INPUT/);
 });
-test('range validation normalizes court order and rejects gaps represented by duplicate courts, partial hours and mixed payloads',()=>{
+test('range validation normalizes court/time order, accepts separated blocks and rejects overlaps and partial hours',()=>{
  assert.deepEqual(validateInternalBooking({...input,ranges:[second,first]}).ranges,[first,second]);
+ const later={...first,start:'2026-12-01T03:00:00.000Z',end:'2026-12-01T04:00:00.000Z'};
+ assert.deepEqual(validateInternalBooking({...input,ranges:[later,second,first]}).ranges,[first,later,second]);
+ assert.throws(()=>validateInternalBooking({...input,ranges:[{...first,end:later.end},later]}),/INVALID_INPUT/);
  for(const ranges of [[],[first,first],[{...first,start:'2026-12-01T00:30:00.000Z'}],[{...first,courtId:'9223372036854775808'}]]) assert.throws(()=>validateInternalBooking({...input,ranges}),/INVALID_INPUT/);
  assert.throws(()=>validateInternalBooking({...input,...first}),/INVALID_INPUT/);
 });
@@ -81,6 +84,16 @@ test('direct internal creation writes every court and one payment, or rolls back
  const mixed=await createInternalBooking({connect:async()=>client} as never,async()=>'00000000-0000-4000-8000-000000000001',request);
  assert.equal(mixed.total,'400.00');assert.equal(allocations,2);
  assert.equal(queries.filter(q=>q.startsWith('INSERT INTO ethn.payments')).length,1);
+ splitRates=false;allocations=0;queries.length=0;
+ request={...input,displayedTotal:'400.00',ranges:[first,{...first,start:'2026-12-01T03:00:00.000Z',end:'2026-12-01T04:00:00.000Z'}]};
+ const separated=await createInternalBooking({connect:async()=>client} as never,async()=>'00000000-0000-4000-8000-000000000001',request);
+ assert.equal(separated.total,'400.00');assert.equal(allocations,2);
+ assert.equal(queries.filter(q=>q.startsWith('INSERT INTO ethn.payments')).length,1);
+ assert.equal(queries.at(-1),'COMMIT');
+ failSecond=true;allocations=0;queries.length=0;
+ await assert.rejects(createInternalBooking({connect:async()=>client} as never,async()=>'00000000-0000-4000-8000-000000000001',request),/SLOT_TAKEN/);
+ assert.equal(queries.at(-1),'ROLLBACK');
+ assert.ok(!queries.some(q=>q.startsWith('INSERT INTO ethn.payments')));
 });
 
 test('booking actions queue one customer notice with no staff notes or refund reference',async()=>{

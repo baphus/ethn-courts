@@ -1,8 +1,17 @@
-import { continuousRanges } from "@/lib/booking/core";
+import { continuousRanges, priceItems } from "@/lib/booking/core";
 
 export type Window = { opensAt: string; closesAt: string; hourlyRate: string | null };
 export type Occupied = { startsAt: string; endsAt: string; state: string };
 export type Range = { courtId: string; start: string; end: string; rate: string; window: number };
+
+export function selectionPricing(ranges: readonly Range[]) {
+  try {
+    if (!ranges.length) return { total: BigInt(0), subtotals: [] as bigint[] };
+    const items = ranges.map(r => ({ rate: r.rate, minutes: (Date.parse(r.end) - Date.parse(r.start)) / 60_000 }));
+    const total = priceItems(items);
+    return { total, subtotals: items.map(item => priceItems([item])) };
+  } catch { return null; }
+}
 
 export { gridSlotCount } from "@/lib/booking/invoice-format";
 
