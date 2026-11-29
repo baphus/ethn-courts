@@ -54,12 +54,12 @@ export function CourtCard({ court, status, now, live, onOpen }: {
         <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Time elapsed" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(status.progress * 100)}>
           <div className={`cv-grow h-full rounded-full ${t.bar}`} style={{ width: `${Math.round(status.progress * 100)}%` }} />
         </div>
-      </> : status.tone !== "free" && <p className="text-sm text-muted-foreground">{court.active ? "Outside the live window" : "Court inactive"}</p>}
+      </> : <p className="text-sm text-muted-foreground">{status.tone === "free" ? "No booking, temporary hold, or court block at the current moment. Check availability before booking." : court.active ? "Outside the live window" : "Court inactive"}</p>}
     </div>
     {(next || status.tone !== "free") && <div className="mt-auto border-t pt-3">
       {next
         ? <Person item={next} prefix={live ? "Next:" : "First:"} sub={timelineTime(next.startsAt)} onOpen={onOpen} />
-        : <p className="flex items-center gap-2 text-xs text-muted-foreground"><CalendarX2 className="size-4 shrink-0" aria-hidden="true" />{current ? "No further allocations" : "No scheduled allocation"}</p>}
+        : <p className="flex items-center gap-2 text-xs text-muted-foreground"><CalendarX2 className="size-4 shrink-0" aria-hidden="true" />{current ? "Nothing else scheduled in this view" : "Nothing scheduled in this view"}</p>}
     </div>}
   </div>;
 }

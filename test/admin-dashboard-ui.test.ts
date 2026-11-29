@@ -24,7 +24,9 @@ test('dashboard leads with confirmed and pending counts and keeps full finance r
   assert.match(page, /<ViewToggle courtView=\{courtView\} onChange=\{setCourtView\}/);
   const viewToggle = source('src/components/admin/view-toggle.tsx');
   assert.match(viewToggle, /aria-pressed/);
-  assert.doesNotMatch(viewToggle, /\bfixed\b/);
+  assert.match(viewToggle, /fixed inset-x-0 bottom-\[max\(1\.25rem,env\(safe-area-inset-bottom\)\)\]/);
+  assert.match(viewToggle, /state === "expanded" \? "md:left-\(--sidebar-width\)" : "md:left-\(--sidebar-width-icon\)"/);
+  assert.match(viewToggle, /justify-center/);
   assert.match(page, /const owner = useDashboardOwner\(\)/);
   assert.match(page, /\{!owner && !data \?[^\n]+LoadingAnimation/);
   assert.match(statuses, /<Skeleton /);

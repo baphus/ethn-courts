@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isEmptyRange, loadDates, rangeDates, stepPeriod, uniqueScheduleDays, type Calendar } from "../src/app/admin/calendar/calendar-range.ts";
+import { isEmptyRange, loadDates, rangeDates, stepPeriod, uniqueScheduleDays, visibleCalendar, type Calendar } from "../src/app/admin/calendar/calendar-range.ts";
 
 const day = (date: string): Calendar => ({ date, serverNow: "2026-12-31T16:00:00Z", window: { startsAt: `${date}T00:00:00Z`, endsAt: "2027-01-01T00:00:00Z" }, courts: [{ id: "1", name: "Court", active: true, intervals: [{ id: "a", startsAt: "2026-12-31T15:00:00Z", endsAt: "2027-01-01T17:00:00Z", state: "confirmed", kind: "private", bookingId: null, guestName: null, blockId: "a", reason: "" }] }] });
 
@@ -42,4 +42,35 @@ test("loading bounds concurrency, records failures, and stops after abort", asyn
   const controller = new AbortController(); let calls = 0;
   await loadDates(dates, controller.signal, async date => { calls++; controller.abort(); return day(date); });
   assert.equal(calls, 1);
+});
+
+test("range loads reuse only the selected response from this load", async () => {
+  for (const view of ["daily", "weekly", "monthly"] as const) {
+    const dates = rangeDates("2027-01-01", view);
+    const selected = day("2027-01-01");
+    const calls: string[] = [];
+    const result = await loadDates(dates, new AbortController().signal, async date => { calls.push(date); return day(date); }, selected);
+    assert.equal(calls.length, dates.length - 1);
+    assert.ok(!calls.includes(selected.date));
+    assert.equal(result[selected.date], selected);
+    assert.equal(Object.keys(result).length, dates.length);
+  }
+  const calls: string[] = [];
+  const load = async (date: string) => { calls.push(date); return day(date); };
+  await loadDates(["2027-01-02"], new AbortController().signal, load, day("2027-01-01"));
+  await loadDates(["2027-01-02"], new AbortController().signal, load);
+  assert.deepEqual(calls, ["2027-01-02", "2027-01-02"]);
+});
+
+test("reused calendar response keeps display filtering separate and preserves unknown days", async () => {
+  const selected = day("2027-01-01");
+  selected.courts[0].intervals.push({ ...selected.courts[0].intervals[0], id: "completed", state: "completed" });
+  const result = await loadDates([selected.date, "2027-01-02"], new AbortController().signal, async () => { throw Error("unavailable"); }, visibleCalendar(selected));
+  assert.equal(selected.courts[0].intervals.length, 2);
+  assert.deepEqual(result[selected.date]!.courts[0].intervals.map(item => item.id), ["a"]);
+  assert.equal(result["2027-01-02"], null);
+  assert.equal(isEmptyRange(Object.keys(result), result), false);
+  const controller = new AbortController();
+  controller.abort();
+  assert.deepEqual(await loadDates([selected.date], controller.signal, async () => selected, selected), {});
 });

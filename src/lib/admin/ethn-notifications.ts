@@ -5,13 +5,14 @@ import { newBookingAlertCopy } from "../booking/ethn-booking-alerts";
 type Db = Pick<Pool, "connect">;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const limit = 50;
-const inboxRecipient = "recipient=$1 AND link <> '/admin/exceptions' AND dismissed_at IS NULL AND split_part(event_key, ':', 1) <> 'booking_confirmed'";
+const notificationRecipient = "recipient=$1 AND link <> '/admin/exceptions' AND split_part(event_key, ':', 1) <> 'booking_confirmed'";
+const inboxRecipient = `${notificationRecipient} AND dismissed_at IS NULL`;
 
 export async function getSidebarCounts(pool: Db, verify: StaffVerifier) {
   const { userId } = await getStaff(pool, verify);
   const client = await pool.connect();
   try {
-    const { rows: [row] } = await client.query<{ pendingBookings: string; totalNotifications: string; unreadSummary: { label: string; count: number }[] }>(`WITH inbox AS (SELECT event_key, read_at FROM ethn.notifications WHERE ${inboxRecipient}), unread AS (
+    const { rows: [row] } = await client.query<{ pendingBookings: string; totalNotifications: string; archivedNotifications: string; unreadSummary: { label: string; count: number }[] }>(`WITH inbox AS (SELECT event_key, read_at FROM ethn.notifications WHERE ${inboxRecipient}), unread AS (
       SELECT CASE split_part(event_key, ':', 1)
         WHEN 'proof_submitted' THEN 'New bookings to review'
         WHEN 'open_play_submitted' THEN 'New bookings with Open Play'
@@ -23,19 +24,20 @@ export async function getSidebarCounts(pool: Db, verify: StaffVerifier) {
       END AS label FROM inbox WHERE read_at IS NULL
     ) SELECT (SELECT count(*) FROM ethn.bookings WHERE status='pending') AS "pendingBookings",
       (SELECT count(*) FROM inbox) AS "totalNotifications",
+      (SELECT count(*) FROM ethn.notifications WHERE ${notificationRecipient} AND dismissed_at IS NOT NULL) AS "archivedNotifications",
       COALESCE(json_agg(summary ORDER BY summary.label), '[]'::json) AS "unreadSummary"
     FROM (SELECT label, count(*) AS count FROM unread GROUP BY label) summary`, [userId]);
-    return { pendingBookings: Number(row.pendingBookings), totalNotifications: Number(row.totalNotifications), unreadNotifications: row.unreadSummary.reduce((total, group) => total + group.count, 0), unreadSummary: row.unreadSummary };
+    return { pendingBookings: Number(row.pendingBookings), totalNotifications: Number(row.totalNotifications), archivedNotifications: Number(row.archivedNotifications), unreadNotifications: row.unreadSummary.reduce((total, group) => total + group.count, 0), unreadSummary: row.unreadSummary };
   } finally { client.release(); }
 }
 
-export async function listInbox(pool: Db, verify: StaffVerifier, unreadOnly = false) {
+export async function listInbox(pool: Db, verify: StaffVerifier, unreadOnly = false, archived = false) {
   const { userId } = await getStaff(pool, verify);
   const client = await pool.connect();
   try {
     const { rows } = await client.query(`WITH inbox AS (
       SELECT id,title,body,link,created_at,read_at,split_part(event_key,':',1) AS kind,split_part(event_key,':',2) AS booking_id
-      FROM ethn.notifications WHERE ${inboxRecipient} AND ($2::boolean=false OR read_at IS NULL)
+      FROM ethn.notifications WHERE ${notificationRecipient} AND (dismissed_at IS NOT NULL)=$4::boolean AND ($2::boolean=false OR read_at IS NULL)
       ORDER BY created_at DESC,id DESC LIMIT $3
     )
     SELECT n.*, b.guest_name, b.guest_email, b.guest_phone, b.operating_date::text AS booking_date,
@@ -53,7 +55,7 @@ export async function listInbox(pool: Db, verify: StaffVerifier, unreadOnly = fa
       ORDER BY (status='accepted') DESC,id LIMIT 1) p ON true
     LEFT JOIN LATERAL (SELECT value FROM jsonb_array_elements(b.payment_methods_snapshot) WHERE value->>'id'=p.method LIMIT 1) m ON true
     LEFT JOIN ethn.payment_methods pm ON pm.id=p.method
-    ORDER BY n.created_at DESC,n.id DESC`, [userId, unreadOnly, limit]);
+    ORDER BY n.created_at DESC,n.id DESC`, [userId, unreadOnly, limit, archived]);
     return rows.map(row => {
       const kind: unknown = row.kind;
       const [title, body] = kind === "proof_submitted" || kind === "open_play_submitted"
@@ -89,6 +91,17 @@ export async function dismissInboxNotification(pool: Db, verify: StaffVerifier, 
   try {
     const { rowCount } = await client.query(`UPDATE ethn.notifications SET dismissed_at=statement_timestamp()
       WHERE ${inboxRecipient} AND id=$2`, [userId, id]);
+    return rowCount === 1;
+  } finally { client.release(); }
+}
+
+export async function restoreInboxNotification(pool: Db, verify: StaffVerifier, id: string) {
+  const { userId } = await getStaff(pool, verify);
+  if (!uuid.test(id)) throw new Error("INVALID_INPUT");
+  const client = await pool.connect();
+  try {
+    const { rowCount } = await client.query(`UPDATE ethn.notifications SET dismissed_at=NULL
+      WHERE ${notificationRecipient} AND dismissed_at IS NOT NULL AND id=$2`, [userId, id]);
     return rowCount === 1;
   } finally { client.release(); }
 }

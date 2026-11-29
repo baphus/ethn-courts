@@ -68,7 +68,7 @@ export function courtStatus(court: Court, live: boolean, now: number): CourtStat
   if (!live) return { tone: "closed", title: "Not live", current: null, next: sorted[0] ?? null, freeAt: null, progress: 0 };
   const current = sorted.find(i => Date.parse(i.startsAt) <= now && Date.parse(i.endsAt) > now) ?? null;
   const next = sorted.find(i => Date.parse(i.startsAt) > now) ?? null;
-  if (!current) return { tone: "free", title: "No scheduled allocation", current, next, freeAt: null, progress: 0 };
+  if (!current) return { tone: "free", title: "Nothing scheduled now", current, next, freeAt: null, progress: 0 };
   let freeAt = Date.parse(current.endsAt);
   for (const i of sorted) if (Date.parse(i.startsAt) <= freeAt && Date.parse(i.endsAt) > freeAt) freeAt = Date.parse(i.endsAt);
   const span = Date.parse(current.endsAt) - Date.parse(current.startsAt);

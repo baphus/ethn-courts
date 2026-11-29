@@ -17,7 +17,7 @@ test("hourly geometry, identity-safe merging, unique counts and truthful labels"
   const court: Calendar["courts"][number] = { id: "c", name: "Court", active: true, intervals: [base, next, { ...next, id: "3", bookingId: "other" }] };
   assert.equal(bookingCount(court), 2);
   assert.equal(courtStatus(court, true, Date.parse(base.startsAt)).title, "Reserved now");
-  assert.equal(courtStatus({ ...court, intervals: [] }, true, Date.parse(base.startsAt)).title, "No scheduled allocation");
+  assert.equal(courtStatus({ ...court, intervals: [] }, true, Date.parse(base.startsAt)).title, "Nothing scheduled now");
   assert.equal(intervalLabel({ ...base, state: "held", reason: "secret" }), "Unavailable");
 });
 

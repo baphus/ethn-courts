@@ -18,7 +18,7 @@ interface Props {
   children: React.ReactNode;
 }
 
-type SidebarCounts = { pendingBookings: number; totalNotifications: number; unreadNotifications: number; unreadSummary: { label: string; count: number }[] };
+type SidebarCounts = { pendingBookings: number; totalNotifications: number; archivedNotifications: number; unreadNotifications: number; unreadSummary: { label: string; count: number }[] };
 const countsInterval = 120_000;
 const SidebarActivity = createContext<{
   counts: SidebarCounts | null;

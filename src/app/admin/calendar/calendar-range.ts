@@ -48,13 +48,13 @@ export function isEmptyRange(dates: string[], days: Record<string, Calendar | nu
   return dates.every(date => days[date]?.courts.every(court => court.intervals.length === 0) === true);
 }
 
-export async function loadDates(dates: string[], signal: AbortSignal, load: (date: string, signal: AbortSignal) => Promise<Calendar>): Promise<Record<string, Calendar | null>> {
+export async function loadDates(dates: string[], signal: AbortSignal, load: (date: string, signal: AbortSignal) => Promise<Calendar>, selectedDay?: Calendar): Promise<Record<string, Calendar | null>> {
   const result: Record<string, Calendar | null> = {};
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(4, dates.length) }, async () => {
     while (!signal.aborted && next < dates.length) {
       const date = dates[next++];
-      try { result[date] = await load(date, signal); } catch { if (!signal.aborted) result[date] = null; }
+      try { result[date] = selectedDay?.date === date ? selectedDay : await load(date, signal); } catch { if (!signal.aborted) result[date] = null; }
     }
   }));
   return result;

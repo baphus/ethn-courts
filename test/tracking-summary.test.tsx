@@ -11,6 +11,7 @@ test("tracking summary shows overnight dates, original total and guarded payment
   assert.match(html, /November 25, 2026/);
   assert.match(html, /11PM–1AM \(\+1 day\)/);
   assert.match(html, /Original booking total/);
+  assert.match(html, /If you haven’t received a booking email, check your spam or junk folder\./);
   assert.match(html, /Bank Transfer/);
   assert.match(html, /Reason: Unreadable/);
   booking.payments[0].status = "pending";

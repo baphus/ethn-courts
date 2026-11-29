@@ -11,8 +11,7 @@ import { EventDialog, type EventDraft } from "../event-dialog";
 import { eventRange } from "../event-range";
 import CalendarLayout from "./calendar-layout";
 
-type Interval = { id: string; startsAt: string; endsAt: string; state: string; kind: "booking" | "maintenance" | "private" | "open_play" | "deleted_booking"; bookingId: string | null; guestName: string | null; blockId: string | null; reason: string | null };
-type Calendar = { date: string; serverNow: string; window: { startsAt: string; endsAt: string }; courts: { id: string; name: string; active: boolean; intervals: Interval[] }[] };
+import type { Calendar, Interval } from "./calendar-range";
 
 const errorMessage = (status: number) => status === 400 ? "Check event details, selected courts and times. Events must start in the future within the configured horizon. Open Play must fit every selected court's opening hours." : status === 401 ? "Your session has expired. Sign in again." : status === 403 ? "Owner access is unavailable or has been revoked." : status === 404 ? "The court or block was not found. Refresh the calendar and try again." : status === 409 ? "This time overlaps another allocation. Refresh the calendar and choose another time." : status === 503 ? "Calendar service is unavailable. Try again later." : "Something went wrong. Refresh the calendar and try again.";
 
@@ -20,7 +19,7 @@ export default function CalendarPage() {
   const invalidate = useInvalidateOwnerResources();
   const confirm = useConfirm();
   const [date, setDate] = useState("");
-  const [calendar, setCalendar] = useState<Calendar | null>(null);
+  const [loaded, setLoaded] = useState<{ data: Calendar; date: string; revision: number } | null>(null);
   const [today, setToday] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ message: string; inlineOnly?: boolean } | null>(null);
@@ -29,15 +28,16 @@ export default function CalendarPage() {
   const [busy, setBusy] = useState(false);
   const [blockOpen, setBlockOpen] = useState(false);
   const [uncertain, setUncertain] = useState(false);
+  const calendar = loaded?.date === date && loaded.revision === revision ? loaded.data : null;
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true); setCalendar(null); setLoadError("");
+    setLoading(true); setLoaded(null); setLoadError("");
     const query = date ? `?date=${encodeURIComponent(date)}` : "";
     fetch(`/api/ethn/admin/calendar${query}`, { cache: "no-store", signal: controller.signal })
       .then(async response => { if (!response.ok) throw new Error(errorMessage(response.status)); return response.json() as Promise<Calendar>; })
-      .then(data => { if (!controller.signal.aborted) { setCalendar(data); if (!date) setToday(data.date); } })
-      .catch(err => { if (!controller.signal.aborted) { setCalendar(null); setLoadError(err instanceof Error ? err.message : "Calendar unavailable. Try again."); } })
+      .then(data => { if (!controller.signal.aborted) { setLoaded({ data, date, revision }); if (!date) setToday(data.date); } })
+      .catch(err => { if (!controller.signal.aborted) { setLoaded(null); setLoadError(err instanceof Error ? err.message : "Calendar unavailable. Try again."); } })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [date, revision]);
@@ -114,6 +114,6 @@ export default function CalendarPage() {
     </header>
     {!blockOpen && loadError && <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm">{loadError} {loadError.includes("Sign in") && <Link className="underline" href="/login?next=/admin/calendar">Sign in</Link>}</div>}
     {!blockOpen && error && <div role={error.inlineOnly ? "alert" : undefined} className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm">{error.message} {error.message.includes("Sign in") && <Link className="underline" href="/login?next=/admin/calendar">Sign in</Link>}</div>}
-    {displayedDate && <CalendarLayout date={displayedDate} today={today} revision={revision} busy={busy} onDate={setDate} onToday={() => { setDate(""); setRevision(value => value + 1); }} onRelease={(id, court, interval) => void releaseBlock(id, court, interval)} />}
+    {displayedDate && <CalendarLayout date={displayedDate} today={today} revision={revision} selectedDay={calendar} busy={busy} onRefresh={() => setRevision(value => value + 1)} onDate={setDate} onToday={() => { setDate(""); setRevision(value => value + 1); }} onRelease={(id, court, interval) => void releaseBlock(id, court, interval)} />}
   </div>;
 }

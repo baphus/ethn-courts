@@ -57,7 +57,7 @@ export default function TrackLookup() {
 
   return <div>
     <h2 className="font-display text-2xl font-bold text-foreground">Find your booking</h2>
-    <p className="mt-2 text-sm leading-6 text-muted-foreground">Enter both details from your booking request.</p>
+    <p className="mt-2 text-sm leading-6 text-muted-foreground">Enter both details from your booking request. If you haven’t received a booking email, check your spam or junk folder.</p>
     <form method="post" onSubmit={lookup} className="mt-6 grid gap-5 sm:grid-cols-2">
       <label className="grid gap-2 text-sm font-semibold text-foreground">Tracking code (required)<Input placeholder="A7K2P" name="code" required maxLength={5} value={code} onChange={e => setCode(e.target.value)} autoCorrect="off" autoCapitalize="none" spellCheck={false} aria-describedby="tracking-code-help" className="public-field text-base" /><span id="tracking-code-help" className="text-sm font-normal leading-5 text-muted-foreground">The 5-character code from your booking receipt.</span></label>
       <label className="grid gap-2 text-sm font-semibold text-foreground">Email (required)<Input placeholder="name@example.com" name="email" required type="email" autoComplete="email" autoCorrect="off" autoCapitalize="none" spellCheck={false} value={email} onChange={e => setEmail(e.target.value)} aria-describedby="tracking-email-help" className="public-field text-base" /><span id="tracking-email-help" className="text-sm font-normal leading-5 text-muted-foreground">Use the email address you booked with.</span></label>

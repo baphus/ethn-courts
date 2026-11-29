@@ -27,7 +27,7 @@ function EmptyCalendar({ message }: { message: string }) {
   return <p className="p-5 text-center text-sm text-muted-foreground"><EmptyIcon />{message}</p>;
 }
 
-export default function CalendarLayout({ date, today, revision, busy, onDate, onToday, onRelease }: { date: string; today: string; revision: number; busy: boolean; onDate: (date: string) => void; onToday: () => void; onRelease: (id: string, court: string, interval: Interval) => void }) {
+export default function CalendarLayout({ date, today, revision, selectedDay, busy, onDate, onToday, onRefresh, onRelease }: { date: string; today: string; revision: number; selectedDay: Calendar | null; busy: boolean; onDate: (date: string) => void; onToday: () => void; onRefresh: () => void; onRelease: (id: string, court: string, interval: Interval) => void }) {
   const [view, setView] = useState<View>("weekly");
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(timer); }, []);
@@ -36,20 +36,33 @@ export default function CalendarLayout({ date, today, revision, busy, onDate, on
   const [loadedKey, setLoadedKey] = useState("");
   const [panel, setPanel] = useState<string | null>(null);
   const [booking, setBooking] = useState<string | null>(null);
-  const [saved, setSaved] = useState(0);
   const bookingOrigin = useRef<HTMLElement | null>(null);
+  const initialDay = useRef(selectedDay);
+  const selectedDayRef = useRef<Calendar | null>(null);
+  useEffect(() => {
+    selectedDayRef.current = selectedDay;
+    if (selectedDay) setDays(previous => ({ ...previous, [selectedDay.date]: visibleCalendar(selectedDay) }));
+  }, [selectedDay]);
   const dates = rangeDates(date, view);
   const key = dates.join(",");
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true); setDays({});
+    // Only initial mount can reuse a seed; navigation and refresh read fresh days.
+    const seed = initialDay.current ? visibleCalendar(initialDay.current) : undefined;
+    initialDay.current = null;
+    selectedDayRef.current = null;
     void loadDates(key.split(","), controller.signal, async (day, signal) => {
       const response = await fetch(`/api/ethn/admin/calendar?date=${encodeURIComponent(day)}`, { cache: "no-store", signal });
       if (!response.ok) throw new Error("Calendar unavailable");
       return visibleCalendar(await response.json() as Calendar);
-    }).then(result => { if (!controller.signal.aborted) { setDays(result); setLoadedKey(`${key}:${revision}`); setLoading(false); } });
+    }, seed).then(result => { if (!controller.signal.aborted) {
+      const latest = selectedDayRef.current;
+      if (latest && Object.hasOwn(result, latest.date)) result[latest.date] = visibleCalendar(latest);
+      setDays(result); setLoadedKey(`${key}:${revision}`); setLoading(false);
+    } });
     return () => controller.abort();
-  }, [key, revision, saved]);
+  }, [key, revision]);
   function openBooking(id: string, origin?: HTMLElement) {
     if (booking === id) return;
     bookingOrigin.current = origin ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
@@ -90,6 +103,6 @@ export default function CalendarLayout({ date, today, revision, busy, onDate, on
       {!loading && loadedKey === `${key}:${revision}` && dates.some(day => days[day] && entries(days[day]!).length > 0) && <div className="flex flex-wrap gap-3 border-t px-4 py-3 text-xs">{Object.entries(stateColors).map(([state, color]) => <span key={state} className={`rounded border px-2 py-1 capitalize ${color}`}>{state === "held" ? "Unavailable" : state}</span>)}</div>}
     </div>
     <Sheet open={panel !== null} onOpenChange={open => { if (!open) setPanel(null); }}><SheetContent className="w-full overflow-y-auto sm:max-w-md"><SheetHeader><SheetTitle>{panel ? dateLabel(panel, { weekday: "short", month: "short", day: "numeric", year: "numeric" }) : "Day"}</SheetTitle><SheetDescription className="sr-only">Allocations and block actions for this operating day.</SheetDescription></SheetHeader><div className="px-4 pb-6">{panel && loadedKey === `${key}:${revision}` && days[panel] ? entries(days[panel]!).length === 0 ? <EmptyCalendar message="Nothing scheduled for this day." /> : <div className="space-y-4">{dayBookings(days[panel]!).length > 0 && <section className="space-y-2"><h3 className="text-sm font-semibold">Bookings</h3>{dayBookings(days[panel]!).map(({ item, ranges }) => bookingSummary(panel, item, ranges))}</section>}{dayContent(days[panel]!, false)}</div> : <p role="alert">Calendar unavailable for this date. Reload this page to try again.</p>}</div></SheetContent></Sheet>
-    <Dialog open={booking !== null} onOpenChange={open => { if (!open) setBooking(null); }}><DialogContent className="grid h-[min(90dvh,52rem)] max-h-[calc(100dvh-2rem)] grid-rows-[auto_auto_minmax(0,1fr)] gap-2 overflow-hidden sm:max-w-3xl" finalFocus={bookingOrigin}><DialogTitle>Booking details</DialogTitle><DialogDescription>Review reservation and payment information.</DialogDescription>{booking && <BookingDetail key={booking} id={booking} onSaved={() => setSaved(n => n + 1)} />}</DialogContent></Dialog>
+    <Dialog open={booking !== null} onOpenChange={open => { if (!open) setBooking(null); }}><DialogContent className="grid h-[min(90dvh,52rem)] max-h-[calc(100dvh-2rem)] grid-rows-[auto_auto_minmax(0,1fr)] gap-2 overflow-hidden sm:max-w-3xl" finalFocus={bookingOrigin}><DialogTitle>Booking details</DialogTitle><DialogDescription>Review reservation and payment information.</DialogDescription>{booking && <BookingDetail key={booking} id={booking} onSaved={onRefresh} />}</DialogContent></Dialog>
   </>;
 }

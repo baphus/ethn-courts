@@ -27,7 +27,7 @@ export function TrackingSummary({ booking, proofHref }: { booking: Tracking; pro
     <section className="rounded-2xl border border-border bg-card p-5 sm:p-7" aria-label="Reservation status">
       <div className="flex items-start gap-3"><span className={`grid size-11 shrink-0 place-items-center rounded-xl ${status.tone}`}><status.Icon className="size-5" aria-hidden="true" /></span><div><p className="text-sm font-semibold text-muted-foreground">Reservation status</p><h2 className="mt-1 font-display text-2xl font-bold text-foreground">{status.heading}</h2></div></div>
       <div className="mt-4"><BookingStatusBadge state={booking.status} /></div>
-      <p className="mt-3 text-sm leading-6 text-muted-foreground">{status.detail}</p>
+      <p className="mt-3 text-sm leading-6 text-muted-foreground">{status.detail} If you haven’t received a booking email, check your spam or junk folder.</p>
       {booking.status === "pending" && <p className="mt-3 text-sm leading-6 text-muted-foreground">Keep this private tracking link to check for updates.</p>}
       {proofHref && <TrackingProofPreview href={proofHref} />}
     </section>
