@@ -17,3 +17,24 @@ test("Open Play fields are on Review and listing validation precedes the hold", 
   assert.match(checkout, /const listingError = openPlayValidationError\(\);\s*setOpenPlayError\(listingError\);\s*if \(listingError\) return;[\s\S]*post<Checkout>/);
   assert.match(source, /function openPlayValidationError\(\) \{\s*if \(!openPlayEnabled\) return "";/);
 });
+
+test("Review shows the email before the invoice and gates both payment controls and the hold", () => {
+  const review = source.slice(source.indexOf('<form id="booking-review-form"'), source.indexOf('</form> : <div className={`grid items-start'));
+  assert.match(review, /\{emailReview\}\{total \? <BookingInvoice/);
+  assert.match(source, /const emailConfirmed = emailChecked === true && Boolean\(email\.trim\(\)\)/);
+  assert.match(source, /<Input ref=\{emailInput\}[^>]*required type="email"/);
+  assert.equal((review.match(/disabled=\{[^\n}]*!emailConfirmed\}/g) ?? []).length, 2);
+  assert.match(source, /async function beginCheckout\(\) \{\s*if \(lock.current \|\| !emailConfirmed\) return;/);
+  assert.match(source, /<strong id=\{`\$\{emailReviewId\}-address`\}[^>]*>\{email\.trim\(\)/);
+});
+
+test("editing or correcting email clears the check without clearing progress, including during payment", () => {
+  assert.match(source, /const next = \{ \.\.\.progress, \.\.\.change \};\s*if \(next\.email !== progress\.email\) next\.emailChecked = false;[\s\S]*?save\(\{ \.\.\.draft, progress: next \}\)/);
+  assert.match(source, /updateProgress\(\{ emailChecked: false \}\); emailInput\.current\?\.focus\(\); \}\}>Edit email/);
+  assert.match(source, /suggestEmailDomain\(email\.trim\(\)\)/);
+  assert.match(source, /updateProgress\(\{ email: emailSuggestion\.correctedEmail \}\)/);
+  assert.match(source, /const emptyProgress: Progress = \{[^\n]*emailChecked: false/);
+  assert.match(source, /setProgress\(\{ \.\.\.emptyProgress, \.\.\.value\.progress \}\)/);
+  assert.match(source, /async function submit\(\) \{\s*if \([^\n]*!emailConfirmed[^\n]*\) return;/);
+  assert.match(source, /\{emailReview\}\s*<div[^\n]*disabled=\{[^\n}]*!emailConfirmed[^\n}]*\} onClick=\{\(\) => void submit\(\)\}/);
+});

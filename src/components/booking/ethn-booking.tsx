@@ -25,6 +25,7 @@ import { CalendarDays, Check, CircleCheck, ClipboardList, Clock3, CreditCard, Do
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { continuousRanges, priceItems, validateGuest } from "@/lib/booking/core";
+import { suggestEmailDomain } from "@/lib/booking/email";
 import { manilaDateStr } from "@/lib/booking/slots";
 import { acceptedDate, addDays, bookingDate, gridSlotCount, gridTimes, handoffRanges, selectionPricing, toggleSlot, slotDate, slots, validDate, type Window, type Occupied, type Range } from "./ethn-selection";
 import { availabilityCache } from "./ethn-availability-cache";
@@ -36,10 +37,10 @@ type SharedAvailability = Omit<Availability, keyof DayAvailability>;
 type MonthAvailability = SharedAvailability & { days: DayAvailability[] };
 type Checkout = { checkoutId: string; total: string; expiresAt: string; intervalMinutes?: number; paymentMethods?: {id:string; name:string; instructions:string; qrAvailable:boolean; version:string}[]; acknowledgementRequired: boolean; items: { courtId: string; start: string; end: string; rate: string; minutes: number; amount: string }[] };
 type OpenPlay = { title: string; description: string; eventUrl: string };
-type Progress = { name: string; email: string; phone: string; reference: string; methodId: string; ack: boolean; openPlayEnabled: boolean; openPlay: OpenPlay };
+type Progress = { name: string; email: string; emailChecked: boolean; phone: string; reference: string; methodId: string; ack: boolean; openPlayEnabled: boolean; openPlay: OpenPlay };
 const reclubMeet = /^https:\/\/reclub\.co\/m\/[A-Za-z0-9_-]+$/;
 const validOpenPlay = ({ title, description, eventUrl }: OpenPlay) => Boolean(title.trim()) && title.trim().length <= 100 && description.length <= 500 && !title.includes("\0") && !description.includes("\0") && eventUrl.trim().length <= 256 && (!eventUrl.trim() || reclubMeet.test(eventUrl.trim()));
-const emptyProgress: Progress = { name: "", email: "", phone: "", reference: "", methodId: "", ack: false, openPlayEnabled: false, openPlay: { title: "", description: "", eventUrl: "" } };
+const emptyProgress: Progress = { name: "", email: "", emailChecked: false, phone: "", reference: "", methodId: "", ack: false, openPlayEnabled: false, openPlay: { title: "", description: "", eventUrl: "" } };
 type Draft = { owner: string; checkout: Checkout; date: string; progress?: Progress; releaseRequested?: boolean; reservationId?: string; uploaded?: boolean; proofFile?: string; proofKey?: string; submitHash?: string; submitKey?: string };
 type ReceiptRef = { checkoutId: string; submitKey: string };
 type Result = CheckoutReceipt | { booked: true; trackingToken: string; code: string; openPlaySaved?: boolean };
@@ -129,7 +130,10 @@ export default function EthnBooking({ bookingPage = false, afterBooking }: { boo
   const [progress, setProgress] = useState(emptyProgress);
   const [openPlayInfo, setOpenPlayInfo] = useState(false);
   const [openPlayError, setOpenPlayError] = useState("");
-  const { name, email, phone, reference, methodId, ack, openPlayEnabled, openPlay } = progress;
+  const { name, email, emailChecked, phone, reference, methodId, ack, openPlayEnabled, openPlay } = progress;
+  const emailInput = useRef<HTMLInputElement>(null);
+  const emailReviewId = useId();
+  const emailConfirmed = emailChecked === true && Boolean(email.trim());
   const [now, setNow] = useState(0);
   const [clockReady, setClockReady] = useState(false);
   const [feedback, setFeedback] = useState({ message: "", toasted: false });
@@ -185,6 +189,7 @@ export default function EthnBooking({ bookingPage = false, afterBooking }: { boo
   function updateProgress(change: Partial<Progress>) {
     if (lock.current || draft?.releaseRequested) return;
     const next = { ...progress, ...change };
+    if (next.email !== progress.email) next.emailChecked = false;
     setProgress(next);
     if (draft) {
       try { save({ ...draft, progress: next }); }
@@ -332,7 +337,7 @@ export default function EthnBooking({ bookingPage = false, afterBooking }: { boo
   }
 
   async function beginCheckout() {
-    if (lock.current) return;
+    if (lock.current || !emailConfirmed) return;
     if (!validateGuest({ kind: "online", name, email, phone })) { setError("Enter a full name, valid email, and contact number."); return; }
     if (!reviewing || !availability || !availability.configured || !clockReady || !validRanges || ranges.some(r => Date.parse(r.start) < clock.current.server + performance.now() - clock.current.monotonic + holdWindowMs) || !total) { setError("Your selected times are no longer valid. Return to slots and choose again."); return; }
     const listingError = openPlayValidationError();
@@ -421,7 +426,7 @@ export default function EthnBooking({ bookingPage = false, afterBooking }: { boo
     finally { lock.current = false; setBusy(false); setUploading(false); }
   }
   async function submit() {
-    if (!draft?.reservationId || draft.releaseRequested || lock.current || (draft.checkout.acknowledgementRequired && !ack)) return;
+    if (!draft?.reservationId || draft.releaseRequested || lock.current || !emailConfirmed || (draft.checkout.acknowledgementRequired && !ack)) return;
     if (!validateGuest({ kind: "online", name, email, phone }) || !checkoutMethods?.some(m => m.id === methodId)) { setError("Enter your contact details and choose a payment method."); return; }
     if (openPlayEnabled && !validOpenPlay(openPlay)) { setError("Check your Open Play title, notes, and optional Reclub link."); return; }
     lock.current = true; setBusy(true); setError("");
@@ -475,7 +480,28 @@ export default function EthnBooking({ bookingPage = false, afterBooking }: { boo
   const tileBtn = "mt-5 inline-flex min-h-9 items-center rounded-md px-3 text-xs font-bold transition-colors public-cta-secondary";
   const card = bookingPage ? "rounded-2xl border border-border bg-card p-4 sm:p-5" : "rounded-2xl border border-border bg-background p-5 sm:p-7";
 
-  const contactFields = <div className="grid gap-4 sm:grid-cols-2"><label className={field}>Full name<Input placeholder="Alex Reyes" className="public-field" required maxLength={200} value={name} onChange={e => updateProgress({ name: e.target.value })} autoComplete="name" /></label><label className={field}>Email<Input placeholder="name@example.com" className="public-field" required type="email" maxLength={254} value={email} onChange={e => updateProgress({ email: e.target.value })} autoComplete="email" /></label><label className={field}>Contact number<Input placeholder="0917 123 4567" className="public-field" required type="tel" maxLength={50} value={phone} onChange={e => updateProgress({ phone: e.target.value })} autoComplete="tel" /></label></div>;
+  const emailSuggestion = suggestEmailDomain(email.trim());
+  const contactFields = <div className="grid gap-4 sm:grid-cols-2">
+    <label className={field}>Full name<Input placeholder="Alex Reyes" className="public-field" required maxLength={200} value={name} onChange={e => updateProgress({ name: e.target.value })} autoComplete="name" /></label>
+    <div className="min-w-0">
+      <label className={field}>Email<Input ref={emailInput} placeholder="name@example.com" className="public-field scroll-mt-24" required type="email" maxLength={254} value={email} onChange={e => updateProgress({ email: e.target.value })} autoComplete="email" /></label>
+      {emailSuggestion && <div className="mt-2 text-sm text-foreground">Did you mean <strong className="[overflow-wrap:anywhere]">{emailSuggestion.correctedEmail}</strong>? <button type="button" className="min-h-11 font-semibold underline" onClick={() => { updateProgress({ email: emailSuggestion.correctedEmail }); emailInput.current?.focus(); }}>Use suggestion</button></div>}
+    </div>
+    <label className={field}>Contact number<Input placeholder="0917 123 4567" className="public-field" required type="tel" maxLength={50} value={phone} onChange={e => updateProgress({ phone: e.target.value })} autoComplete="tel" /></label>
+  </div>;
+  const emailReview = <section className="min-w-0 rounded-2xl border border-border bg-card p-4 text-sm sm:p-5" aria-labelledby={`${emailReviewId}-title`}>
+    <h3 id={`${emailReviewId}-title`} className="text-lg font-bold text-foreground">Where should we send your booking updates?</h3>
+    <div className="mt-1 flex flex-wrap items-center gap-x-2">
+      <strong id={`${emailReviewId}-address`} className="[overflow-wrap:anywhere]">{email.trim() || "No email entered yet"}</strong>
+      <span aria-hidden="true">·</span>
+      <button type="button" className="min-h-11 font-semibold underline" disabled={busy || draft?.releaseRequested} onClick={() => { updateProgress({ emailChecked: false }); emailInput.current?.focus(); }}>Edit email</button>
+    </div>
+    <p id={`${emailReviewId}-help`} className="text-muted-foreground">Check the spelling and numbers before @.</p>
+    <label htmlFor={emailReviewId} className="mt-1 flex min-h-11 items-center gap-3 font-semibold">
+      <input id={emailReviewId} type="checkbox" required className="size-5 shrink-0 accent-primary" checked={emailConfirmed} disabled={busy || draft?.releaseRequested || !email.trim()} aria-describedby={`${emailReviewId}-address ${emailReviewId}-help`} onChange={e => updateProgress({ emailChecked: e.target.checked })} />
+      I’ve checked that this is my email address.
+    </label>
+  </section>;
 
   return <div className="min-h-screen bg-background text-foreground">
     <style>{`
@@ -598,18 +624,19 @@ export default function EthnBooking({ bookingPage = false, afterBooking }: { boo
         {uploading && <div className="absolute inset-0 grid place-content-center gap-1 rounded-xl bg-background text-center"><LoadingAnimation label="Uploading screenshot" /><p aria-hidden="true" className="text-sm font-semibold">Uploading screenshot…</p></div>}
       </section>
       <section className="rounded-2xl border border-border bg-card p-4 text-sm"><h3 className="font-semibold text-foreground">Contact details (edit if needed)</h3><p className="mt-2 text-foreground">Checkout details are saved in this tab so you can refresh and continue.</p><fieldset disabled={busy || draft.releaseRequested} className="mt-4 text-left [&_label]:text-foreground">{contactFields}</fieldset></section>
-      <div className="flex flex-wrap justify-center gap-3 border-t border-border pt-5"><Button className="public-cta-primary" disabled={busy || draft.releaseRequested || !draft.reservationId || (draft.checkout.acknowledgementRequired && !ack)} onClick={() => void submit()}>{busy ? "Please wait…" : expired ? "Record late payment evidence" : "Submit for review"}</Button><Button variant="outline" className="public-cta-secondary" disabled={busy} onClick={() => void leaveCheckout()}>{draft.releaseRequested ? "Retry leaving checkout" : "Leave checkout"}</Button></div>
+       {emailReview}
+      <div className="flex flex-wrap justify-center gap-3 border-t border-border pt-5"><Button className="public-cta-primary" disabled={busy || draft.releaseRequested || !draft.reservationId || !emailConfirmed || (draft.checkout.acknowledgementRequired && !ack)} onClick={() => void submit()}>{busy ? "Please wait…" : expired ? "Record late payment evidence" : "Submit for review"}</Button><Button variant="outline" className="public-cta-secondary" disabled={busy} onClick={() => void leaveCheckout()}>{draft.releaseRequested ? "Retry leaving checkout" : "Leave checkout"}</Button></div>
     </div></section> : bookingPage && reviewing && availability ? <form id="booking-review-form" className="mx-auto grid w-full max-w-6xl gap-4 bg-background p-4 pb-24 sm:p-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(18rem,0.8fr)]" onSubmit={e => { e.preventDefault(); void beginCheckout(); }}>
       <div className="lg:col-span-2"><h2 ref={reviewHeading} tabIndex={-1} className="font-display text-3xl font-bold text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">Review your selection</h2><p className="mt-2 text-sm text-muted-foreground">Your times are not held yet. Confirm below to hold them while you complete payment.</p></div>
-      <div className="order-first space-y-3 lg:order-none lg:col-start-2 lg:row-start-2">{total ? <BookingInvoice heading="Booking summary" date={chosenDate} total={total} totalLabel="Estimated total" items={ranges.map((r, index) => ({ court: availability.courts.find(c => c.id === r.courtId)?.name ?? r.courtId, startsAt: r.start, endsAt: r.end, durationMinutes: rangeMinutes(r), intervalMinutes: availability.settings.intervalMinutes, hourlyRate: r.rate, amount: pesos(pricing!.subtotals[index]) }))} /> : <p className="text-sm text-muted-foreground">Booking price unavailable.</p>}
+      <div className="min-w-0 space-y-3 lg:col-start-2 lg:row-start-2">{emailReview}{total ? <BookingInvoice heading="Booking summary" date={chosenDate} total={total} totalLabel="Estimated total" items={ranges.map((r, index) => ({ court: availability.courts.find(c => c.id === r.courtId)?.name ?? r.courtId, startsAt: r.start, endsAt: r.end, durationMinutes: rangeMinutes(r), intervalMinutes: availability.settings.intervalMinutes, hourlyRate: r.rate, amount: pesos(pricing!.subtotals[index]) }))} /> : <p className="text-sm text-muted-foreground">Booking price unavailable.</p>}
 
       <p className="text-xs text-muted-foreground">Final amount confirmed at checkout.</p></div>
       <div className="min-w-0 space-y-4 lg:col-start-1 lg:row-start-2"><div className="rounded-2xl border border-border bg-card p-4 public-card sm:p-5"><h3 className="mb-3 text-lg font-bold text-foreground">Your contact details</h3><div className="text-left [&_label]:text-foreground">{contactFields}</div></div>
 
        <section className="rounded-2xl border border-border bg-card p-4 public-card sm:p-5"><div className="flex items-center gap-2"><label className="flex min-h-11 cursor-pointer items-center gap-3 font-semibold text-foreground"><input type="checkbox" checked={openPlayEnabled} disabled={busy} onChange={e => { setOpenPlayError(""); updateProgress({ openPlayEnabled: e.target.checked }); }} className="size-5 accent-primary" />Hosting an Open Play?</label><button type="button" aria-label="About public Open Plays" aria-expanded={openPlayInfo} aria-controls="open-play-info" onClick={() => setOpenPlayInfo(value => !value)} className="grid size-11 shrink-0 place-items-center rounded-full text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring">ⓘ</button></div><p hidden={!openPlayInfo} id="open-play-info" className="mt-2 rounded-lg bg-accent p-3 text-sm text-muted-foreground">After your booking is confirmed, we’ll publish this Open Play on our site so other players can find and join it via Reclub. Notes are public. Do not include contact or payment details. You can edit the listing later with your tracking code and booking email.</p>{openPlayEnabled && <div className="mt-4 grid gap-3"><label className={field}>Open Play title<Input placeholder="Saturday Pickleball" required maxLength={100} value={openPlay.title} disabled={busy} onChange={e => updateProgress({ openPlay: { ...openPlay, title: e.target.value } })} /></label><label className={field}>Reclub event link (optional)<Input type="url" maxLength={256} placeholder="https://reclub.co/m/..." value={openPlay.eventUrl} disabled={busy} onChange={e => updateProgress({ openPlay: { ...openPlay, eventUrl: e.target.value } })} /></label><label className={field}>Public notes<Textarea placeholder="Skill level, format, or what to bring" maxLength={500} rows={3} value={openPlay.description} disabled={busy} onChange={e => updateProgress({ openPlay: { ...openPlay, description: e.target.value } })} className="public-field min-h-20" /><span className="text-xs font-normal text-muted-foreground">{openPlay.description.length}/500 · Visible to everyone.</span></label></div>}{openPlayError && <p role="alert" className="mt-3 text-sm text-destructive">{openPlayError}</p>}</section>
       {!validRanges && <p role="status" className="text-sm text-destructive">Selected times are no longer valid. Return to slots and choose again.</p>}
-      <div className="hidden flex-wrap gap-3 lg:flex"><Button type="submit" className="public-cta-primary" disabled={busy || !clockReady || !availability.configured || !validRanges || !total}>{busy ? "Starting checkout…" : "Confirm and hold"}</Button><Button type="button" variant="outline" className="public-cta-secondary" disabled={busy} onClick={() => { setReviewing(false); setError(""); requestAnimationFrame(() => document.getElementById("court-availability")?.focus()); }}>Back to slots</Button></div>
-    </div><div data-daylight-booking-bar className="fixed inset-x-0 bottom-0 z-50 flex items-center justify-between gap-3 border-t bg-background px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-xl lg:hidden"><span className="text-sm">Estimated total <strong className="tabular-nums">{money(total)}</strong></span><Button type="submit" form="booking-review-form" className="public-cta-primary min-h-11" disabled={busy || !clockReady || !availability.configured || !validRanges || !total}>{busy ? "Starting…" : "Continue to payment"}</Button></div></form> : <div className={`grid items-start gap-4 ${bookingPage || showLandingSummary ? "lg:grid-cols-[minmax(0,1fr)_minmax(18rem,23rem)]" : ""}`}><section className={`min-w-0 space-y-3 ${bookingPage ? "" : card}`}>
+      <div className="hidden flex-wrap gap-3 lg:flex"><Button type="submit" className="public-cta-primary" disabled={busy || !clockReady || !availability.configured || !validRanges || !total || !emailConfirmed}>{busy ? "Starting checkout…" : "Confirm and hold"}</Button><Button type="button" variant="outline" className="public-cta-secondary" disabled={busy} onClick={() => { setReviewing(false); setError(""); requestAnimationFrame(() => document.getElementById("court-availability")?.focus()); }}>Back to slots</Button></div>
+    </div><div data-daylight-booking-bar className="fixed inset-x-0 bottom-0 z-50 flex items-center justify-between gap-3 border-t bg-background px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-xl lg:hidden"><span className="text-sm">Estimated total <strong className="tabular-nums">{money(total)}</strong></span><Button type="submit" form="booking-review-form" className="public-cta-primary min-h-11" disabled={busy || !clockReady || !availability.configured || !validRanges || !total || !emailConfirmed}>{busy ? "Starting…" : "Continue to payment"}</Button></div></form> : <div className={`grid items-start gap-4 ${bookingPage || showLandingSummary ? "lg:grid-cols-[minmax(0,1fr)_minmax(18rem,23rem)]" : ""}`}><section className={`min-w-0 space-y-3 ${bookingPage ? "" : card}`}>
       <p id={`${dateId}-help`} className="sr-only">Times after midnight may appear under the previous booking date. “Plus one day” means the range ends on the next calendar day.</p>
       {availability && <BookingDateStrip value={chosenDate} anchor={chosenDate || availability.operatingDate} onChange={changeDate} min={minDate} max={maxDate} disabled={loading || busy} spacious={!bookingPage} describedBy={`${dateId}-help`} popupClassName="daylight" />}
       <p role="status" aria-live="polite" className="sr-only">{dateStatus}</p>
