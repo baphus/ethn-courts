@@ -2,6 +2,7 @@ import { DateField } from "@/components/ui/date-field";
 import { addDays, bookingDate, validDate } from "./ethn-selection";
 
 const weekday = new Intl.DateTimeFormat("en-PH", { weekday: "short", timeZone: "UTC" });
+const selectedDate = new Intl.DateTimeFormat("en-PH", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 export function BookingDateStrip({ value, onChange, anchor = value, min, max, disabled, spacious, label = "Booking date", describedBy, popupClassName }: {
   value: string;
@@ -25,6 +26,6 @@ export function BookingDateStrip({ value, onChange, anchor = value, min, max, di
         </button>
       ))}
     </div>
-    <DateField className={popupClassName === "daylight" ? "w-fit justify-self-center sm:justify-self-end" : "justify-self-start sm:justify-self-end"} value={value} onValueChange={onChange} min={min} max={max} disabled={disabled} required triggerLabel="Choose date" popupClassName={popupClassName} />
+    <DateField className={popupClassName === "daylight" ? "w-fit justify-self-center sm:justify-self-end" : "justify-self-start sm:justify-self-end"} value={value} onValueChange={onChange} min={min} max={max} disabled={disabled} required triggerLabel={validDate(value) ? selectedDate.format(new Date(`${value}T00:00:00Z`)) : "Choose date"} popupClassName={popupClassName} />
   </div>;
 }
