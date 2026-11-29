@@ -9,13 +9,27 @@ const HOUR = 3_600_000;
 
 export function rows(data: Availability, selection: Selection = {}): number[] {
   const times = new Set(Object.values(selection).flat());
-  for (const court of data.courts) for (const window of court.windows) {
-    for (let t = Math.ceil(Date.parse(window.opensAt) / HOUR) * HOUR; t + HOUR <= Date.parse(window.closesAt); t += HOUR) times.add(t);
+  for (const court of data.courts) {
+    const closes = Math.max(...court.windows.map(w => Date.parse(w.closesAt)));
+    for (const window of court.windows) {
+      for (let t = Math.ceil(Date.parse(window.opensAt) / HOUR) * HOUR; t < Date.parse(window.closesAt) && t + HOUR <= closes; t += HOUR) times.add(t);
+    }
   }
   return [...times].sort((a, b) => a - b);
 }
 export function cellWindow(court: Court, start: number, now: number, interval: number) {
-  return court.windows.find(w => w.hourlyRate !== null && start >= Date.parse(w.opensAt) && start + HOUR <= Date.parse(w.closesAt) && (start - Date.parse(w.opensAt)) % (interval * 60_000) === 0 && (start + HOUR - Date.parse(w.opensAt)) % (interval * 60_000) === 0 && start >= now && !court.occupied.some(o => start < Date.parse(o.endsAt) && start + HOUR > Date.parse(o.startsAt)));
+  if (start < now || ![30, 60].includes(interval) || court.occupied.some(o => start < Date.parse(o.endsAt) && start + HOUR > Date.parse(o.startsAt))) return undefined;
+  const windows = court.windows.filter(w => start < Date.parse(w.closesAt) && start + HOUR > Date.parse(w.opensAt)).sort((a, b) => Date.parse(a.opensAt) - Date.parse(b.opensAt));
+  let cursor = start;
+  const segments = [];
+  for (const window of windows) {
+    const opens = Date.parse(window.opensAt), closes = Date.parse(window.closesAt);
+    const end = Math.min(start + HOUR, closes);
+    if (window.hourlyRate === null || cursor < opens || (segments.length > 0 && cursor !== opens) || end <= cursor || (cursor - opens) % (interval * 60_000) || (end - opens) % (interval * 60_000)) return undefined;
+    segments.push({ ...window, rate: window.hourlyRate, minutes: (end - cursor) / 60_000 });
+    cursor = end;
+  }
+  return cursor === start + HOUR ? segments : undefined;
 }
 export function toggleHour(selection: Selection, courtId: string, hour: number): { selection: Selection; error: string } {
   const selected = selection[courtId] || [];
@@ -30,11 +44,19 @@ export function summarize(data: Availability, date: string, selection: Selection
   return Object.entries(selection).map(([courtId, hours]) => {
     const court = data.courts.find(c => c.id === courtId);
     const start = hours[0], end = hours[hours.length - 1] + HOUR;
-    const window = court?.windows.find(w => w.hourlyRate !== null && start >= Date.parse(w.opensAt) && end <= Date.parse(w.closesAt));
-    const available = !!court && hours.every(h => !!cellWindow(court, h, now, data.settings.intervalMinutes));
-    const eligible = !!window && validateRanges(date, new Date(now), data.settings.anchorMinutes, data.settings.intervalMinutes, data.settings.minimumMinutes, data.settings.horizonDays, [{ courtId, start: new Date(start), end: new Date(end), opens: new Date(window.opensAt), closes: new Date(window.closesAt) }]);
-    let cents: bigint | null = null; try { if (window?.hourlyRate) cents = priceItems([{ rate: window.hourlyRate, minutes: hours.length * 60 }]); } catch { /* invalid rate */ }
-    return { courtId, name: court?.name || courtId, start, end, hours, available, eligible, cents, hourlyRate: window?.hourlyRate ?? undefined };
+    const windows = hours.map(h => court && cellWindow(court, h, now, data.settings.intervalMinutes));
+    const segments: NonNullable<ReturnType<typeof cellWindow>> = [];
+    for (const segment of windows.flatMap(w => w ?? [])) {
+      const previous = segments[segments.length - 1];
+      if (previous?.opensAt === segment.opensAt && previous.closesAt === segment.closesAt && previous.rate === segment.rate) previous.minutes += segment.minutes;
+      else segments.push({ ...segment });
+    }
+    const first = segments[0], last = segments[segments.length - 1];
+    const available = hours.length > 0 && windows.every(Boolean) && hours.every((h, i) => i === 0 || h === hours[i - 1] + HOUR);
+    const eligible = available && !!first && !!last && validateRanges(date, new Date(now), data.settings.anchorMinutes, data.settings.intervalMinutes, data.settings.minimumMinutes, data.settings.horizonDays, [{ courtId, start: new Date(start), end: new Date(end), opens: new Date(first.opensAt), closes: new Date(last.closesAt) }]);
+    let cents: bigint | null = null; try { if (available) cents = priceItems(segments); } catch { /* invalid rate */ }
+    const hourlyRate = first?.hourlyRate && segments.every(w => w.hourlyRate === first.hourlyRate) ? first.hourlyRate : undefined;
+    return { courtId, name: court?.name || courtId, start, end, hours, available, eligible, cents, hourlyRate };
   }).sort((a, b) => a.courtId.localeCompare(b.courtId));
 }
 export function money(cents: bigint) { return `${cents / BigInt(100)}.${String(cents % BigInt(100)).padStart(2, "0")}`; }

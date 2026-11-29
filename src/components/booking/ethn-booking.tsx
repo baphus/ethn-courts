@@ -24,7 +24,7 @@ import type { CheckoutReceipt } from "@/lib/booking/ethn-receipt";
 import { CalendarDays, Check, CircleCheck, ClipboardList, Clock3, CreditCard, Download, Image as ImageIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { priceItems, validateGuest } from "@/lib/booking/core";
+import { continuousRanges, priceItems, validateGuest } from "@/lib/booking/core";
 import { manilaDateStr } from "@/lib/booking/slots";
 import { acceptedDate, addDays, bookingDate, gridSlotCount, gridTimes, handoffRanges, toggleSlot, slotDate, slots, validDate, type Window, type Occupied, type Range } from "./ethn-selection";
 import { availabilityCache } from "./ethn-availability-cache";
@@ -287,10 +287,10 @@ export default function EthnBooking({ bookingPage = false, afterBooking }: { boo
   const selectionSlots = gridSlotCount(ranges.reduce((minutes, range) => minutes + rangeMinutes(range), 0), availability?.settings.intervalMinutes);
   const holdWindowMs = (availability?.settings.holdMinutes ?? 0) * 60_000;
   const earliestStart = now + holdWindowMs;
-  const validRanges = availability && ranges.length > 0 && ranges.length <= 100 && ranges.every(r => Date.parse(r.end) - Date.parse(r.start) >= availability.settings.minimumMinutes * 60_000 && Date.parse(r.start) >= earliestStart);
+  const validRanges = availability && ranges.length > 0 && ranges.length <= 100 && continuousRanges(ranges).every(r => Date.parse(r.end) - Date.parse(r.start) >= availability.settings.minimumMinutes * 60_000 && Date.parse(r.start) >= earliestStart);
   let total = "0.00";
   try { if (ranges.length) total = pesos(priceItems(ranges.map(r => ({ rate: r.rate, minutes: (Date.parse(r.end) - Date.parse(r.start)) / 60_000 })))); } catch { total = ""; }
-  const selectionBlockingReason = !availability?.configured ? availability?.message || "Booking is not configured yet." : !clockReady ? "Checking current availability…" : !ranges.length ? "Pick at least one available time." : ranges.length > 100 ? "Select at most 100 blocks." : ranges.some(r => Date.parse(r.start) < earliestStart) ? "There is not enough time to pay before a selected slot starts. Choose a later time." : ranges.some(r => rangeMinutes(r) < availability.settings.minimumMinutes) ? `Choose at least ${availability.settings.minimumMinutes} consecutive minutes per block.` : !total ? "Price is unavailable for this selection." : "";
+  const selectionBlockingReason = !availability?.configured ? availability?.message || "Booking is not configured yet." : !clockReady ? "Checking current availability…" : !ranges.length ? "Pick at least one available time." : ranges.length > 100 ? "Select at most 100 blocks." : ranges.some(r => Date.parse(r.start) < earliestStart) ? "There is not enough time to pay before a selected slot starts. Choose a later time." : continuousRanges(ranges).some(r => rangeMinutes(r) < availability.settings.minimumMinutes) ? `Choose at least ${availability.settings.minimumMinutes} consecutive minutes per block.` : !total ? "Price is unavailable for this selection." : "";
   const expired = draft ? now > 0 && now >= Date.parse(draft.checkout.expiresAt) : false;
   const proofUploadDisabled = busy || draft?.releaseRequested || expired || !clockReady || (draft?.checkout.acknowledgementRequired && !ack);
   const seconds = draft && now ? Math.max(0, Math.floor((Date.parse(draft.checkout.expiresAt) - now) / 1000)) : 0;

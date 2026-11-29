@@ -3,6 +3,22 @@ import assert from "node:assert/strict";
 import { acceptedDate, addDays, bookingDate, gridSlotCount, gridTimes, handoffRanges, toggleSlot, slotDate, slots, validDate } from "../src/components/booking/ethn-selection.ts";
 import { manilaDateStr } from "../src/lib/booking/slots.ts";
 
+import { continuousRanges } from '../src/lib/booking/core';
+
+test('customer price segments share continuous minimum and survive landing handoff', () => {
+  const start = '2026-01-01T00:00:00.000Z', middle = '2026-01-01T01:00:00.000Z', end = '2026-01-01T02:00:00.000Z';
+  const availability = { date: '2026-01-01', settings: { intervalMinutes: 30, minimumMinutes: 120 }, courts: [{ id: '1', windows: [{ opensAt: start, closesAt: middle, hourlyRate: '150.00' }, { opensAt: middle, closesAt: end, hourlyRate: '250.00' }], occupied: [] }] };
+  const parts = [{ courtId: '1', start, end: middle }, { courtId: '1', start: middle, end }];
+  for (const ranges of [parts, [{ courtId: '1', start, end }]]) {
+    const restored = handoffRanges(JSON.stringify(ranges), availability.date, availability, 0);
+    assert.deepEqual(restored?.map(r => r.rate), ['150.00', '250.00']);
+    assert.deepEqual(continuousRanges(restored!), [{ courtId: '1', start, end }]);
+  }
+  assert.equal(handoffRanges(JSON.stringify([parts[0]]), availability.date, availability, 0), null);
+  assert.equal(continuousRanges([{ ...parts[0] }, { ...parts[1], courtId: '2' }]).length, 2);
+  assert.equal(continuousRanges([{ ...parts[0] }, { ...parts[1], start: '2026-01-01T01:30:00.000Z' }]).length, 2);
+});
+
 test("grid slot counts use the checkout interval and never guess for legacy data", () => {
   assert.equal(gridSlotCount(0, 60), 0);
   assert.equal(gridSlotCount(30, 30), 1);

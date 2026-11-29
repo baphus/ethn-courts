@@ -4,7 +4,7 @@ import type { Pool } from "pg";
 import { createCheckout } from "../src/lib/booking/checkout";
 
 const input = { ownerToken: "123e4567-e89b-42d3-a456-426614174000", idempotencyKey: "key", date: "2026-11-20", ranges: [{ courtId: "1", start: "2026-11-20T00:00:00.000Z", end: "2026-11-20T00:30:00.000Z" }], displayedTotal: "50.51", displayedVersion: "1" };
-function fake(options: { replay?: unknown; mismatch?: boolean; incomplete?: boolean; merchant?: string | null; rate?: string | null; now?: string; fail?: string; failSecondAllocation?: boolean; failRollback?: boolean } = {}) {
+function fake(options: { replay?: unknown; mismatch?: boolean; incomplete?: boolean; merchant?: string | null; rate?: string | null; now?: string; splitRates?: boolean; fail?: string; failSecondAllocation?: boolean; failRollback?: boolean } = {}) {
   const calls: { sql: string; params: unknown[] }[] = [];
   let fingerprint = "", released = false, discarded = false, allocations = 0;
   const client = { release(discard?: boolean) { released = true; discarded = !!discard; }, async query(sql: string, params: unknown[] = []) {
@@ -15,9 +15,10 @@ function fake(options: { replay?: unknown; mismatch?: boolean; incomplete?: bool
     if (options.fail && sql.includes(options.fail)) throw Object.assign(new Error("failure"), options.fail === "INSERT INTO ethn.court_allocations" ? { code: "23P01" } : {});
     if (sql.startsWith("INSERT INTO ethn.idempotency")) { fingerprint = params[2] as string; return { rows: options.replay || options.incomplete ? [] : [{ key: "key" }] }; }
     if (sql.startsWith("SELECT fingerprint")) return { rows: [{ fingerprint: options.mismatch ? "other" : fingerprint, result: options.replay ?? null }] };
-    if (sql.startsWith("SELECT version")) return { rows: [{ version: "1", interval_minutes: 30, minimum_minutes: 30, anchor_minutes: 420, horizon_days: 30, hold_minutes: 10, merchant: options.merchant === undefined ? "merchant" : options.merchant }] };
+    if (sql.startsWith("SELECT version")) return { rows: [{ version: "1", interval_minutes: 30, minimum_minutes: options.splitRates ? 120 : 30, anchor_minutes: 420, horizon_days: 30, hold_minutes: 10, merchant: options.merchant === undefined ? "merchant" : options.merchant }] };
     if (sql.includes('FROM ethn.payment_methods')) return {rows: options.merchant === null || options.merchant === '' ? [] : [{id:'bank',name:'Bank',instructions:'Pay here',qrAvailable:false,version:'1'}]};
     if (sql.startsWith("SELECT id::text")) return { rows: [{ id: "1", active: true }, { id: "2", active: true }] };
+    if (sql.startsWith("SELECT court_id::text") && options.splitRates) return { rows: [{ court_id: "1", weekday: 5, opens: "07:00:00", closes: "09:00:00", hourly_rate: "150.00" }, { court_id: "1", weekday: 5, opens: "09:00:00", closes: "12:00:00", hourly_rate: "250.00" }] };
     if (sql.startsWith("SELECT court_id::text")) return { rows: [{ court_id: "1", weekday: 5, opens: "07:00:00", closes: "03:00:00", hourly_rate: options.rate === undefined ? "101.01" : options.rate }, { court_id: "2", weekday: 5, opens: "07:00:00", closes: "03:00:00", hourly_rate: "120.00" }] };
     if (sql.startsWith("SELECT DISTINCT")) return { rows: [{ id: "123e4567-e89b-42d3-a456-426614174001" }] };
     if (sql.startsWith("SELECT clock_timestamp() AS")) return { rows: [{ now: new Date(options.now ?? "2026-11-19T23:00:00.000Z") }] };
@@ -27,6 +28,22 @@ function fake(options: { replay?: unknown; mismatch?: boolean; incomplete?: bool
   } };
   return { pool: { connect: async () => client } as unknown as Pick<Pool, "connect">, calls, released: () => released, discarded: () => discarded };
 }
+
+test("customer checkout spans rates and applies minimum to continuous court time", async () => {
+  for (const splitRequest of [true, false]) {
+    const f = fake({ splitRates: true });
+    const first = { courtId: '1', start: '2026-11-20T00:00:00.000Z', end: '2026-11-20T01:00:00.000Z' };
+    const second = { courtId: '1', start: first.end, end: '2026-11-20T02:00:00.000Z' };
+    const result = await createCheckout(f.pool, { ...input, ranges: splitRequest ? [first, second] : [{ ...first, end: second.end }], displayedTotal: '400.00' });
+    assert.equal(result.total, '400.00');
+    assert.equal(result.priceChanged, false);
+    assert.deepEqual(result.items.map((i: { rate: string; amount: string }) => [i.rate, i.amount]), [['150.00', '150.00'], ['250.00', '250.00']]);
+    assert.equal(f.calls.filter(c => c.sql.startsWith('INSERT INTO ethn.court_allocations')).length, 2);
+    const failed = fake({ splitRates: true, failSecondAllocation: true });
+    await assert.rejects(createCheckout(failed.pool, { ...input, ranges: [first, second], displayedTotal: '400.00' }), /SLOT_TAKEN/);
+    assert.equal(failed.calls.at(-1)?.sql, 'ROLLBACK');
+  }
+});
 
 test("checkout freezes exact price, deadline and expires whole overlapping booking", async () => {
   const f = fake(); const result = await createCheckout(f.pool, input);

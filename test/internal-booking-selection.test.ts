@@ -17,6 +17,43 @@ test('grid aligns to clock hours, excludes partial conflicts, and labels overnig
   assert.match(hourLabel(now + 16 * hour, date), /2026-12-02/);
 });
 
+test('full admin hour spans a half-hour rate boundary without admitting gaps or conflicts', () => {
+  const split: Availability = { ...data, settings: { ...data.settings, minimumMinutes: 60 }, courts: [{ ...court, windows: [
+    { opensAt: new Date(now).toISOString(), closesAt: new Date(now + 1.5 * hour).toISOString(), hourlyRate: '150.00' },
+    { opensAt: new Date(now + 1.5 * hour).toISOString(), closesAt: new Date(now + 4 * hour).toISOString(), hourlyRate: '250.00' },
+  ] }] };
+  const start = now + hour;
+  assert.ok(rows(split).includes(start));
+  assert.ok(cellWindow(split.courts[0], start, now, 30));
+  const [summary] = summarize(split, date, { '1': [start] }, now);
+  assert.equal(summary.available, true);
+  assert.equal(summary.eligible, true);
+  assert.equal(summary.cents, BigInt(20000));
+  assert.equal(summary.hourlyRate, undefined);
+  const longer = summarize(split, date, { '1': [start, start + hour] }, now)[0];
+  assert.equal(longer.cents, BigInt(45000));
+  assert.equal(longer.eligible, true);
+  const c = split.courts[0];
+  assert.equal(cellWindow({ ...c, windows: [c.windows[0], { ...c.windows[1], opensAt: new Date(now + 1.75 * hour).toISOString() }] }, start, now, 30), undefined);
+  assert.equal(cellWindow({ ...c, windows: [c.windows[0], { ...c.windows[1], hourlyRate: null }] }, start, now, 30), undefined);
+  assert.equal(cellWindow({ ...c, occupied: [{ startsAt: new Date(now + 1.5 * hour).toISOString(), endsAt: new Date(now + 2 * hour).toISOString(), state: 'held' }] }, start, now, 30), undefined);
+  assert.equal(cellWindow(c, start, now, 60), undefined);
+});
+
+test('continuous selection spans price windows and sums each hourly rate', () => {
+  const split: Availability = { ...data, courts: [{ ...court, windows: [
+    { opensAt: new Date(now).toISOString(), closesAt: new Date(now + 2 * hour).toISOString(), hourlyRate: '150.00' },
+    { opensAt: new Date(now + 2 * hour).toISOString(), closesAt: new Date(now + 4 * hour).toISOString(), hourlyRate: '250.00' },
+  ] }] };
+  const [summary] = summarize(split, date, { '1': [now + hour, now + 2 * hour] }, now);
+  assert.equal(summary.available, true);
+  assert.equal(summary.eligible, true);
+  assert.equal(summary.cents, BigInt(40000));
+  assert.equal(summary.hourlyRate, undefined);
+  const blocked = { ...split, courts: [{ ...split.courts[0], occupied: [{ startsAt: new Date(now + 2 * hour).toISOString(), endsAt: new Date(now + 3 * hour).toISOString(), state: 'confirmed' }] }] };
+  assert.equal(summarize(blocked, date, { '1': [now + hour, now + 2 * hour] }, now)[0].available, false);
+});
+
 test('selection extends adjacent hours only, removes ends, and prices courts independently', () => {
   const start = now + hour;
   let selection = toggleHour({}, '1', start).selection;

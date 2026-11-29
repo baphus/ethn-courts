@@ -61,7 +61,7 @@ export async function createInternalBooking(pool:Pick<Pool,'connect'>,verify:Sta
   const now=(await c.query('SELECT clock_timestamp() AS now')).rows[0].now as Date;
   if(input.receivedAt&&new Date(input.receivedAt)>now)throw new Error('INVALID_INPUT');
   const method=input.method==='cash'?{name:'Cash',instructions:''}:(await c.query('SELECT name,instructions FROM ethn.payment_methods WHERE id=$1 AND enabled FOR SHARE',[input.method])).rows[0];if(!method)throw new Error('INVALID_INPUT');
-  const resolved=resolveSchedule({date:input.date,now,anchorMinutes:settings.anchor_minutes,interval:settings.interval_minutes,minimum:settings.minimum_minutes,horizonDays:settings.horizon_days,courts,hours,requests:input.ranges.map(({courtId,start,end})=>({courtId,start:new Date(start),end:new Date(end)}))});
+  const resolved=resolveSchedule({date:input.date,now,anchorMinutes:settings.anchor_minutes,interval:settings.interval_minutes,minimum:settings.minimum_minutes,horizonDays:settings.horizon_days,courts,hours,allowAdjacentWindows:true,requests:input.ranges.map(({courtId,start,end})=>({courtId,start:new Date(start),end:new Date(end)}))});
   if('error'in resolved)throw new Error('SCHEDULE_CHANGED');
   let cents: bigint;
   try { cents = priceItems(resolved.ranges); } catch { throw new Error('PRICE_CHANGED'); }

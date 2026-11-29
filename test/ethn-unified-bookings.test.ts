@@ -30,7 +30,7 @@ test('refund requires reason; old clients may still supply a reference',()=>{
  assert.equal(methodId.test('metrobank'),true);assert.equal(methodId.test('../secret'),false);
 });
 test('direct internal creation writes every court and one payment, or rolls back a later conflict',async()=>{
- const queries:string[]=[];let failSecond=false,allocations=0,collide=true; let trackingHash: unknown, trackingCode: unknown;
+ const queries:string[]=[];let failSecond=false,allocations=0,collide=true,splitRates=false; let trackingHash: unknown, trackingCode: unknown;
  let request: typeof input & {guestEmail?: string}={...input,guestEmail:'guest@example.test'};
  const client={async query(sql:string,args?:unknown[]){queries.push(sql);
   if(sql.startsWith('INSERT INTO ethn.bookings')) {
@@ -50,7 +50,8 @@ test('direct internal creation writes every court and one payment, or rolls back
   if(sql.startsWith('SELECT fingerprint')){const {idempotencyKey:_,...payload}=validateInternalBooking(request);return{rows:[{fingerprint:createHash('sha256').update(JSON.stringify(payload)).digest('hex')}]};}
   if(sql.startsWith('SELECT version'))return{rows:[{version:'1',interval_minutes:30,minimum_minutes:30,anchor_minutes:420,horizon_days:30}]};
   if(sql.startsWith('SELECT id::text,name'))return{rows:[{id:'1',name:'Court 1',active:true},{id:'2',name:'Court 2',active:true}]};
-  if(sql.startsWith('SELECT court_id'))return{rows:[{court_id:'1',weekday:2,opens:'07:00:00',closes:'22:00:00',hourly_rate:'200.00'},{court_id:'2',weekday:2,opens:'07:00:00',closes:'22:00:00',hourly_rate:'150.00'}]};
+  if(sql.startsWith('SELECT court_id') && splitRates)return{rows:[{court_id:'1',weekday:2,opens:'07:00:00',closes:'09:00:00',hourly_rate:'150.00'},{court_id:'1',weekday:2,opens:'09:00:00',closes:'22:00:00',hourly_rate:'250.00'}]};
+   if(sql.startsWith('SELECT court_id'))return{rows:[{court_id:'1',weekday:2,opens:'07:00:00',closes:'22:00:00',hourly_rate:'200.00'},{court_id:'2',weekday:2,opens:'07:00:00',closes:'22:00:00',hourly_rate:'150.00'}]};
   if(sql.includes('clock_timestamp() AS now'))return{rows:[{now:new Date('2026-11-24T00:00:00Z')}]};
   if(sql.startsWith('SELECT name,instructions'))return{rows:[{name:'Metrobank',instructions:'Bank transfer'}]};
   return{rowCount:0,rows:[]};},release(){}};
@@ -75,6 +76,11 @@ test('direct internal creation writes every court and one payment, or rolls back
  await assert.rejects(createInternalBooking({connect:async()=>client} as never,async()=>'00000000-0000-4000-8000-000000000001',request),/SLOT_TAKEN/);
  assert.ok(!queries.some(q=>q.startsWith('INSERT INTO ethn.payments') || q.includes('INSERT INTO ethn.email_outbox')));
  assert.equal(queries.at(-1),'ROLLBACK');
+ splitRates=true;failSecond=false;allocations=0;queries.length=0;
+ request={...input,displayedTotal:'400.00',ranges:[{courtId:'1',start:'2026-12-01T00:00:00.000Z',end:'2026-12-01T02:00:00.000Z'}]};
+ const mixed=await createInternalBooking({connect:async()=>client} as never,async()=>'00000000-0000-4000-8000-000000000001',request);
+ assert.equal(mixed.total,'400.00');assert.equal(allocations,2);
+ assert.equal(queries.filter(q=>q.startsWith('INSERT INTO ethn.payments')).length,1);
 });
 
 test('booking actions queue one customer notice with no staff notes or refund reference',async()=>{

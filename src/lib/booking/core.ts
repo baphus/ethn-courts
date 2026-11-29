@@ -31,6 +31,16 @@ export function operatingDate(now: Date, anchorMinutes: number): string {
   return now.getTime() < anchor ? manilaDateStr(new Date(anchor - DAY)) : date;
 }
 
+export function continuousRanges(ranges: readonly { courtId: string; start: string; end: string }[]) {
+  const result: { courtId: string; start: string; end: string }[] = [];
+  for (const range of [...ranges].sort((a, b) => a.courtId.localeCompare(b.courtId) || a.start.localeCompare(b.start))) {
+    const previous = result[result.length - 1];
+    if (previous?.courtId === range.courtId && previous.end === range.start) previous.end = range.end;
+    else result.push({ courtId: range.courtId, start: range.start, end: range.end });
+  }
+  return result;
+}
+
 export type CoreRange = { courtId: string; start: Date; end: Date; opens: Date; closes: Date };
 
 export function validateRanges(date: string, now: Date, anchorMinutes: number, interval: number, minimum: number, horizonDays: number, ranges: readonly CoreRange[]): boolean {

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
-import { parsePesos, priceItems } from "./core";
+import { continuousRanges, parsePesos, priceItems } from "./core";
 import { resolveSchedule } from "./schedule";
 
 type CheckoutInput = {
@@ -69,7 +69,7 @@ export async function createCheckout(pool: Pick<Pool, "connect">, input: Checkou
     const now = (await client.query("SELECT clock_timestamp() AS now")).rows[0].now as Date;
     const expired = (await client.query("UPDATE ethn.bookings SET status = 'expired' WHERE id = ANY($1::uuid[]) AND status = 'held' AND expires_at <= $2 RETURNING id", [candidates, now])).rows.map(r => r.id);
     await client.query("UPDATE ethn.court_allocations SET state = 'expired' WHERE state = 'held' AND item_id IN (SELECT id FROM ethn.booking_items WHERE booking_id = ANY($1::uuid[]))", [expired]);
-    const resolved = resolveSchedule({ date: input.date, now, anchorMinutes: settings.anchor_minutes, interval: settings.interval_minutes, minimum: settings.minimum_minutes, horizonDays: settings.horizon_days, courts, hours, requests: ranges.map(r => ({ courtId: r.courtId, start: new Date(r.start), end: new Date(r.end) })) });
+    const resolved = resolveSchedule({ date: input.date, now, anchorMinutes: settings.anchor_minutes, interval: settings.interval_minutes, minimum: settings.minimum_minutes, horizonDays: settings.horizon_days, courts, hours, allowAdjacentWindows: true, requests: continuousRanges(ranges).map(r => ({ courtId: r.courtId, start: new Date(r.start), end: new Date(r.end) })) });
     if ("error" in resolved) throw new Error(resolved.error);
     const amount = priceItems(resolved.ranges);
     if (amount <= BigInt(0)) throw new Error("INVALID_RATE");

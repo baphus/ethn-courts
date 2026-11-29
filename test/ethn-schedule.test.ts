@@ -49,6 +49,18 @@ test('adjacent windows work separately but cannot be stitched, even at same rate
   assert.deepEqual(resolveSchedule(input), { error: 'CLOSED' });
 });
 
+test('internal ranges cross adjacent rates without relaxing minimum, gaps or alignment', () => {
+  const input = { ...base(), allowAdjacentWindows: true, minimum: 120, hours: [row(6, '07:00', '12:00', '150.00'), row(6, '12:00', '15:00', '250.00')], requests: [{ courtId: '1', start: at('2026-11-21', 11), end: at('2026-11-21', 13) }] };
+  const result = resolveSchedule(input);
+  assert.ok('ranges' in result);
+  assert.deepEqual(result.ranges.map(r => [r.rate, r.minutes]), [['150.00', 60], ['250.00', 60]]);
+  assert.deepEqual(resolveSchedule({ ...input, minimum: 180 }), { error: 'INVALID_INPUT' });
+  assert.deepEqual(resolveSchedule({ ...input, requests: [...input.requests, ...input.requests] }), { error: 'INVALID_INPUT' });
+  assert.deepEqual(resolveSchedule({ ...input, hours: [input.hours[0], row(6, '12:30', '15:00')] }), { error: 'CLOSED' });
+  assert.deepEqual(resolveSchedule({ ...input, hours: [input.hours[0], row(6, '12:00', '15:00', null)] }), { error: 'INVALID_RATE' });
+  assert.deepEqual(resolveSchedule({ ...input, hours: [row(6, '07:00', '11:45'), row(6, '11:45', '15:00')] }), { error: 'INVALID_INPUT' });
+});
+
 test('missing rate and inactive court rejected', () => {
   const input = base();
   input.hours[0].hourly_rate = null;

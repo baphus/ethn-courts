@@ -1,3 +1,5 @@
+import { continuousRanges } from "@/lib/booking/core";
+
 export type Window = { opensAt: string; closesAt: string; hourlyRate: string | null };
 export type Occupied = { startsAt: string; endsAt: string; state: string };
 export type Range = { courtId: string; start: string; end: string; rate: string; window: number };
@@ -60,15 +62,18 @@ export function handoffRanges(raw: string, date: string | null, availability: { 
       if (!item || typeof item !== "object" || Object.keys(item).sort().join(",") !== "courtId,end,start" || typeof item.courtId !== "string" || typeof item.start !== "string" || typeof item.end !== "string") return null;
       const court = availability.courts.find(c => c.id === item.courtId);
       const start = Date.parse(item.start), end = Date.parse(item.end);
-      if (!court || !Number.isFinite(start) || !Number.isFinite(end) || end - start < availability.settings.minimumMinutes * 60000 || start < now || result.some(r => r.courtId === item.courtId && start < Date.parse(r.end) && end > Date.parse(r.start))) return null;
-      const wi = court.windows.findIndex(w => {
-        const grid = slots(w, court.occupied, availability.settings.intervalMinutes, now);
-        const selected = grid.filter(s => s.start >= start && s.end <= end);
-        return w.hourlyRate !== null && selected.length > 0 && selected[0].start === start && selected[selected.length - 1].end === end && selected.every(s => s.available);
-      });
-      if (wi < 0) return null;
-      result.push({ courtId: court.id, start: new Date(start).toISOString(), end: new Date(end).toISOString(), rate: court.windows[wi].hourlyRate!, window: wi });
+      if (!court || !Number.isFinite(start) || !Number.isFinite(end) || end <= start || start < now || result.some(r => r.courtId === item.courtId && start < Date.parse(r.end) && end > Date.parse(r.start))) return null;
+      let cursor = start;
+      for (const [wi, w] of court.windows.entries()) {
+        if (Date.parse(w.closesAt) <= start || Date.parse(w.opensAt) >= end) continue;
+        const selected = slots(w, court.occupied, availability.settings.intervalMinutes, now).filter(s => s.start >= start && s.end <= end);
+        if (w.hourlyRate === null || !selected.length || selected[0].start !== cursor || !selected.every(s => s.available)) return null;
+        cursor = selected[selected.length - 1].end;
+        result.push({ courtId: court.id, start: new Date(selected[0].start).toISOString(), end: new Date(cursor).toISOString(), rate: w.hourlyRate, window: wi });
+      }
+      if (cursor !== end) return null;
     }
+    if (continuousRanges(result).some(r => Date.parse(r.end) - Date.parse(r.start) < availability.settings.minimumMinutes * 60_000)) return null;
     return result;
   } catch { return null; }
 }
