@@ -134,6 +134,13 @@
       "when": 1795830812716,
       "tag": "0018_certain_riptide",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796035200000,
+      "tag": "0019_manual_booking_remarks",
+      "breakpoints": true
     }
   ]
 }

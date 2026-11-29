@@ -22,6 +22,7 @@ function project(action: string, value: unknown): Record<string, unknown> {
   }
   if (action === "calendar.block.create" || action === "calendar.block.release") { put("blockId", canonUuid); put("courtId", courtId); if (action.endsWith("create")) put("kind", v => v === "maintenance" || v === "private"); }
   if (action === "walkin.create") { put("courtId", courtId); put("startsAt", iso); put("endsAt", iso); }
+  if (action === "internal.create") put("remarks", v => typeof v === "string" && v.length <= 500);
   if (action === "staff.update" || action === "owner.cutover") { put("userId", canonUuid); put("oldRole", v => v === null || v === "owner" || v === "staff"); put("newRole", v => v === null || v === "owner" || v === "staff"); put("oldEnabled", v => v === null || typeof v === "boolean"); put("newEnabled", v => v === null || typeof v === "boolean"); }
   if (action === "expense.edit" || action === "expense.delete") put("expenseId", canonUuid);
   if (action === "sale.edit" || action === "sale.delete") put("saleId", canonUuid);
@@ -67,6 +68,7 @@ export function projectEthnAuditRow(row: Record<string, unknown>, staffActors: S
     if (action === "booking.refund") facts.push({ label: "Refund", value: "Recorded outside ETHN. ETHN did not send money." });
     if (action === "staff.update" && typeof d.newEnabled === "boolean") facts.push({ label: "Owner access", value: d.newEnabled ? "Enabled" : "Disabled" });
     if (action === "open_play.moderate" && typeof d.hidden === "boolean") facts.push({ label: "Visibility", value: d.hidden ? "Hidden" : "Visible" });
+    if (action === "internal.create") { const remarks = activityText(detail.remarks, 500); if (remarks) facts.push({ label: "Remarks", value: remarks }); }
   }
   const verb = event?.verb ?? "recorded activity";
   return { id: String(row.id), occurredAt: createdAt, action, label: verb[0].toUpperCase() + verb.slice(1), actorLabel, actorId: staffId, actorName, bookingId: canonUuid(row.booking_id) ? row.booking_id : null, summary: `${actorName} ${verb}.`, context, category: event?.category ?? null, facts, detail };
