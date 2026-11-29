@@ -38,6 +38,31 @@ test("only the staff listing selects and returns venue host names", async () => 
   assert.ok(queries.at(-2)?.includes("p.host"));
 });
 
+test("venue create and edit span adjacent windows but reject gaps", async () => {
+  let gap = false;
+  const actor = "00000000-0000-4000-8000-000000000091";
+  const client = { query: async (sql: string) => {
+    if (sql.includes("FROM ethn.staff_access")) return { rows: [{ user_id: actor }] };
+    if (sql.includes("FROM ethn.settings")) return { rows: [{ anchor_minutes: 420, horizon_days: 3650 }] };
+    if (sql.includes("FROM ethn.courts")) return { rows: [{ id: "1", active: true }] };
+    if (sql.includes("FROM ethn.court_hours")) return { rows: [
+      { court_id: "1", weekday: 2, opens: "07:00", closes: "19:00", hourly_rate: null },
+      { court_id: "1", weekday: 2, opens: gap ? "19:30" : "19:00", closes: "03:00", hourly_rate: "250.00" },
+    ] };
+    if (sql.includes("clock_timestamp() now")) return { rows: [{ now: new Date("2029-12-01T00:00:00Z") }] };
+    if (sql.includes("SELECT version FROM ethn.open_plays")) return { rows: [{ version: 1 }] };
+    if (sql.includes("RETURNING host")) return { rows: [{ host: null }] };
+    return { rows: [] };
+  }, release() {} };
+  const pool = { connect: async () => client as unknown as import("pg").PoolClient };
+  const input = { ...inputForValidation, startsAt: "2030-01-01T10:00:00.000Z", endsAt: "2030-01-01T12:00:00.000Z" };
+  const created = await createOpenPlay(pool, async () => actor, input);
+  assert.equal(created.startsAt, input.startsAt);
+  assert.equal((await editOpenPlay(pool, async () => actor, created.id, { ...input, expectedVersion: 1 })).version, 2);
+  gap = true;
+  await assert.rejects(createOpenPlay(pool, async () => actor, input), /CLOSED/);
+});
+
 const url=process.env.ETHN_OPEN_PLAYS_TEST_DATABASE_URL;
 test("open plays atomically allocate multiple courts and expose only public event data",{skip:!url},async()=>{
   const pool=new Pool({connectionString:url}),admin=new Pool({connectionString:process.env.ETHN_OPEN_PLAYS_TEST_ADMIN_URL});

@@ -108,7 +108,9 @@ export async function searchEthnBookings(pool: Db, verify: StaffVerifier, params
     const total = Number((await client.query(`SELECT count(*)::int AS total FROM ethn.bookings b ${where}`, values)).rows[0].total);
     const rows = await client.query<SummaryRow & { tracking_code: string | null; guest_email: string | null; guest_phone: string | null; can_approve: boolean; can_refund: boolean }>(`SELECT b.id, b.guest_name, b.status, b.operating_date::text, b.created_at, b.total::text,
       b.tracking_code, b.guest_email, b.guest_phone,
-      (b.status = 'pending' AND (SELECT count(*) = 1 AND bool_and(p.status='unverified' AND r.id IS NOT NULL)
+      (b.status = 'pending'
+         AND (SELECT min(i.starts_at) > statement_timestamp() FROM ethn.booking_items i WHERE i.booking_id=b.id) IS TRUE
+         AND (SELECT count(*) = 1 AND bool_and(p.status='unverified' AND r.id IS NOT NULL)
         FROM ethn.payments p LEFT JOIN ethn.proof_reservations r ON r.id=p.proof_id AND r.booking_id=b.id AND r.owner_hash=b.owner_hash AND r.state='attached'
         WHERE p.booking_id=b.id)) AS can_approve,
       (b.status = 'confirmed'

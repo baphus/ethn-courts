@@ -38,6 +38,19 @@ test("homepage bypasses Auth work while preserving recovery redirects and admin 
   assert.equal(admin.headers.get("location"), "https://example.com/login?next=%2Fadmin%2Fbookings");
 });
 
+test("login remains reachable with valid claims even when current account cannot enter admin", async () => {
+  const { default: proxy } = load("../src/proxy.ts", {
+    "next/server": { NextResponse },
+    "@/lib/supabase/proxy": { createProxyClient: () => ({
+      getResponse: () => NextResponse.next(),
+      supabase: { auth: { getClaims: async () => ({ data: { claims: { sub: "stale-user" } } }) } },
+    }) },
+  });
+  const response = await proxy(new NextRequest("https://example.com/login?next=/admin/bookings"));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("location"), null);
+});
+
 test("public preview uses existing visibility-aware listing without caching errors or changing default listing", async () => {
   const calls: string[] = [];
   let fail = false;

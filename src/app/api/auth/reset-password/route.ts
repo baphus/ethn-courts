@@ -1,7 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { LaneError, err } from "@/lib/booking/errors";
 import { createClient } from "@/lib/supabase/server";
-import { getDb } from "@/db/client";
+import { getCheckoutPool } from "@/db/checkout-client";
 import { resetPasswordBodySchema } from "@/lib/admin/validation";
 
 export const runtime = "nodejs";
@@ -53,14 +53,9 @@ export async function POST(request: Request) {
     }
     // Best effort — the reset itself must not fail over audit logging.
     try {
-      await getDb().from("audit_log").insert({
-        actor: userId,
-        action: "auth.password_reset",
-        entity: "auth_users",
-        entity_id: userId,
-      });
+      await getCheckoutPool().query("INSERT INTO ethn.audit(actor,action,detail) VALUES($1,'auth.password_reset','{}'::jsonb)", [userId]);
     } catch {
-      // audit only
+      console.warn("ETHN password reset audit unavailable");
     }
     return Response.json({ ok: true });
   } catch (e) {

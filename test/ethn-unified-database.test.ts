@@ -12,6 +12,7 @@ import {trackBooking} from '../src/lib/booking/ethn-tracking';
 import {decidePayment} from '../src/lib/admin/ethn-payment-decision';
 import {listInbox} from '../src/lib/admin/ethn-notifications';
 import {getFinance} from '../src/lib/admin/ethn-finance';
+import {createOpenPlay,editOpenPlay,removeOpenPlay} from '../src/lib/admin/ethn-open-plays';
 import {searchEthnBookings} from '../src/lib/admin/ethn-booking-read';
 const url=process.env.ETHN_UNIFIED_TEST_DATABASE_URL,adminUrl=process.env.ETHN_UNIFIED_TEST_ADMIN_URL;
 test('unified booking restricted SQL transactions', {skip:!url||!adminUrl},async()=>{
@@ -27,7 +28,7 @@ test('unified booking restricted SQL transactions', {skip:!url||!adminUrl},async
   await savePaymentMethod(pool,verify,{id:'metrobank',name:'Metrobank',instructions:'Bank account',enabled:true},Buffer.from('new-qr'));
   assert.equal((await paymentMethodQr(pool,'metrobank',undefined,oldVersion))?.toString(),'old-qr');
   await savePaymentMethod(pool,verify,{id:'metrobank',name:'Metrobank',instructions:'Changed recipient',enabled:true});
-  assert.equal(await paymentMethodQr(pool,'metrobank'),undefined);
+  assert.equal(await paymentMethodQr(pool,'metrobank'),null);
   await savePaymentMethod(pool,verify,{id:'metrobank',name:'Metrobank',instructions:'Bank account',enabled:true},Buffer.from('current-qr'));
   assert.equal((await paymentMethodQr(pool,'metrobank'))?.toString(),'current-qr');
   const date=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(Date.now()+2*86400000));
@@ -132,7 +133,9 @@ test('unified booking restricted SQL transactions', {skip:!url||!adminUrl},async
   assert.match(String((duplicate[0] as PromiseRejectedResult).reason),/REFERENCE_ALREADY_USED/);
   assert.match(String((duplicate[1] as PromiseRejectedResult).reason),/REFERENCE_TAKEN/);
   assert.equal((await pool.query("SELECT count(*)::int n FROM ethn.payments WHERE method='metrobank' AND lower(accepted_reference)='desk-ref'")).rows[0].n,1);
-  await movePast(early);
+  assert.equal((await searchEthnBookings(pool,verify,new URLSearchParams(`q=${pending.checkoutId}`))).rows[0].canApprove,true);
+   await movePast(early);
+   assert.equal((await searchEthnBookings(pool,verify,new URLSearchParams(`q=${pending.checkoutId}`))).rows[0].canApprove,false);
   await assert.rejects(decidePayment(pool,verify,{bookingId:pending.checkoutId,key:randomUUID(),action:'approve',paymentReceived:true,acceptedReference:'verified-ended-transfer'}),/DECISION_ALREADY_FINAL/);
   const overdue=(await admin.query(`SELECT b.status,p.status AS payment_status,p.proof_id,
     ARRAY(SELECT a.state FROM ethn.court_allocations a JOIN ethn.booking_items i ON i.id=a.item_id WHERE i.booking_id=b.id) AS allocations,
@@ -161,7 +164,37 @@ test('unified booking restricted SQL transactions', {skip:!url||!adminUrl},async
   assert.match(String(rejected?.reason),/REFERENCE_(TAKEN|ALREADY_USED)/);
   const expectedIncrease=race[0].status==='fulfilled'?400:200;
   assert.equal(Number((await getFinance(pool,verify,null,null)).totals.other)-Number(beforeRace.totals.other),expectedIncrease);
-  await admin.query('UPDATE ethn.staff_access SET enabled=false WHERE user_id=$1',[actor]);
+  const mixedDate=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Manila',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(Date.now()+4*86400000));
+   const weekday=new Date(`${mixedDate}T12:00:00Z`).getUTCDay();
+   await admin.query('DELETE FROM ethn.court_hours WHERE weekday=$1',[weekday]);
+   await admin.query(`INSERT INTO ethn.court_hours(court_id,weekday,opens,closes,hourly_rate)
+     SELECT id,$1::integer,'07:00'::time,'12:00'::time,150 FROM ethn.courts UNION ALL
+     SELECT id,$1::integer,'12:00'::time,'03:00'::time,250 FROM ethn.courts`,[weekday]);
+   const mixedRange={courtId:'1',start:`${mixedDate}T03:00:00.000Z`,end:`${mixedDate}T05:00:00.000Z`};
+   const mixedInput={...onlineInput,date:mixedDate,ranges:[mixedRange],displayedTotal:'400.00'};
+   const overlap=await Promise.allSettled([1,2].map(()=>createCheckout(pool,{...mixedInput,idempotencyKey:randomUUID()})));
+   assert.equal(overlap.filter(result=>result.status==='fulfilled').length,1);
+   assert.match(String((overlap.find(result=>result.status==='rejected') as PromiseRejectedResult).reason),/SLOT_TAKEN/);
+   const mixed=(overlap.find(result=>result.status==='fulfilled') as PromiseFulfilledResult<{checkoutId:string;total:string}>).value;
+   assert.equal(mixed.total,'400.00');
+   const mixedItems=(await admin.query('SELECT hourly_rate::text,amount::text FROM ethn.booking_items WHERE booking_id=$1 ORDER BY starts_at',[mixed.checkoutId])).rows;
+   assert.deepEqual(mixedItems,[{hourly_rate:'150.00',amount:'150.00'},{hourly_rate:'250.00',amount:'250.00'}]);
+   const beforeConflict=(await counts()).rows[0];
+   await assert.rejects(createInternalBooking(pool,verify,{...input,date:mixedDate,method:'cash',ranges:[{...mixedRange,start:`${mixedDate}T01:00:00.000Z`,end:`${mixedDate}T03:00:00.000Z`},mixedRange],displayedTotal:'700.00',idempotencyKey:randomUUID()}),/SLOT_TAKEN/);
+   assert.deepEqual((await counts()).rows[0],beforeConflict);
+   await releaseCheckout(pool,{ownerToken,checkoutId:mixed.checkoutId});
+   const direct=await createInternalBooking(pool,verify,{...input,date:mixedDate,method:'cash',ranges:[mixedRange],displayedTotal:'400.00',idempotencyKey:randomUUID()});
+   assert.equal(direct.total,'400.00');
+   const event={courtIds:['2'],title:'Across rates',description:'',fee:'0',startsAt:mixedRange.start,endsAt:mixedRange.end};
+   const play=await createOpenPlay(pool,verify,event);
+   assert.equal((await editOpenPlay(pool,verify,play.id,{...event,expectedVersion:1})).version,2);
+   await removeOpenPlay(pool,verify,play.id);
+   await admin.query('UPDATE ethn.court_hours SET hourly_rate=NULL WHERE weekday=$1',[weekday]);
+   const unpriced=await createOpenPlay(pool,verify,event);
+   await removeOpenPlay(pool,verify,unpriced.id);
+   await admin.query("UPDATE ethn.court_hours SET opens='12:30' WHERE weekday=$1 AND opens='12:00'",[weekday]);
+   await assert.rejects(createOpenPlay(pool,verify,event),/CLOSED/);
+   await admin.query('UPDATE ethn.staff_access SET enabled=false WHERE user_id=$1',[actor]);
   await assert.rejects(bookingAction(pool,verify,next.bookingId,'cancel',{key:randomUUID(),reason:'Unauthorized'}),/FORBIDDEN/);
  }finally{await pool.end();await admin.end();}
 });

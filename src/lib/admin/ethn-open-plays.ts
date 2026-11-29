@@ -132,7 +132,18 @@ async function validateAllocation(client: PoolClient, input: ReturnType<typeof v
   if(selected.length!==input.courtIds.length||selected.some(c=>!c.active)) throw new Error("INVALID_INPUT");
   const hours=(await client.query("SELECT court_id::text,weekday,opens::text,closes::text,hourly_rate::text FROM ethn.court_hours WHERE court_id=ANY($1::bigint[])",[input.courtIds])).rows;
   const eventDate=manilaDateStr(new Date(input.start.getTime()-settings.anchor_minutes*60000));
-  for(const courtId of input.courtIds){const windows=scheduleWindows(eventDate,settings.anchor_minutes,courtId,hours);if("error" in windows)throw new Error(windows.error);if(!windows.windows.some(w=>input.start.getTime()>=w.opens&&input.end.getTime()<=w.closes))throw new Error("CLOSED");}
+  for (const courtId of input.courtIds) {
+    const resolved = scheduleWindows(eventDate, settings.anchor_minutes, courtId, hours);
+    if ("error" in resolved) throw new Error(resolved.error);
+    let coveredUntil = input.start.getTime();
+    for (const window of resolved.windows) {
+      if (window.closes <= coveredUntil) continue;
+      if (window.opens > coveredUntil) break;
+      coveredUntil = window.closes;
+      if (coveredUntil >= input.end.getTime()) break;
+    }
+    if (coveredUntil < input.end.getTime()) throw new Error("CLOSED");
+  }
   const now=(await client.query("SELECT clock_timestamp() now")).rows[0].now as Date;
   const today=manilaDateStr(new Date(now.getTime()-settings.anchor_minutes*60000));
   const horizon=new Date(manilaWallClock(today).getTime()+settings.anchor_minutes*60000+settings.horizon_days*86400000);

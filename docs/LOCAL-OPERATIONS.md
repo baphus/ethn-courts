@@ -2,7 +2,7 @@
 
 ## Fresh schema
 
-Use the complete numbered chain in `db/ethn/`, not `supabase/` or `drizzle/`. Separate migration owner and restricted `ethn_checkout` login are required. A fresh disposable integration test is not an existing-data migration plan. Do not run these files against hosted/customer data without separate review and authorization.
+Use the active SQL-first chain in `db/ethn-migrations/`, following [ETHN Drizzle migrations](ethn-drizzle-migrations.md). `db/ethn/` is reference/test SQL, not an upgrade chain; never apply both chains to one database. Separate migration owner and restricted `ethn_checkout` login are required. A fresh disposable integration test is not an existing-data migration plan. Hosted/customer upgrades require separate review, backup/restore planning, and authorization.
 
 `node test/run-ethn-local-db.mjs` is an isolated local regression runner. It needs `ETHN_TEST_PG_BIN` pointing at PostgreSQL binaries and optionally `ETHN_TEST_TEMP`. It creates random loopback credentials, never loads `.env.local`, initializes a fresh database for each suite, and stops/removes its own disposable data. Logs remain in its temporary evidence directory. It does not test live Auth, private Storage, SMTP or real push providers.
 
