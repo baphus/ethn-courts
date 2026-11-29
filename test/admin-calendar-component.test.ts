@@ -44,7 +44,7 @@ function mount(props: Record<string, unknown>) {
     const pending = effects; effects = []; pending.forEach(effect => effect());
   }
   async function settle() {
-    for (let i = 0; i < 40; i++) { await Promise.resolve(); if (dirty) render(); }
+    for (let i = 0; i < 100; i++) { await Promise.resolve(); if (dirty) render(); }
     return tree;
   }
   render();
@@ -92,4 +92,72 @@ test("calendar component keeps same-week navigation independent and refreshes mu
   assert.ok(!nodes(tree).some(node => node.props?.label === "Loading calendar"));
   assert.ok(nodes(tree).some(node => node.props?.role === "alert"), "failed dates show terminal error");
   assert.ok(!nodes(tree).some(node => node.props?.message?.startsWith("Nothing scheduled")));
+});
+
+function text(tree: any): string {
+  if (Array.isArray(tree)) return tree.map(text).join("");
+  return typeof tree === "object" && tree ? text(tree.props?.children) : typeof tree === "string" || typeof tree === "number" ? String(tree) : "";
+}
+
+test("month and week separate day navigation from booking details", async t => {
+  const booking: range.Interval = { id: "slot", kind: "booking", state: "completed", bookingId: "booking-id", bookingTotal: "1200.00", guestName: "Private guest", blockId: null, reason: null, startsAt: "2027-01-01T08:00:00Z", endsAt: "2027-01-01T09:00:00Z" };
+  const closure: range.Interval = { ...booking, id: "closure", kind: "maintenance", state: "confirmed", bookingId: null, reason: "Court repairs", startsAt: "2027-01-01T07:00:00Z" };
+  const hold: range.Interval = { ...booking, id: "hold", state: "held", bookingId: "hold-id" };
+  const selectedDay = { ...day("2027-01-01"), courts: [{ id: "1", name: "Court 1", active: true, intervals: [booking, closure, hold] }] };
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    const date = new URL(url, "http://localhost").searchParams.get("date")!;
+    return { ok: true, json: async () => date === selectedDay.date ? selectedDay : day(date) } as Response;
+  });
+  const dates: string[] = [];
+  const component = mount({ date: selectedDay.date, today: selectedDay.date, revision: 0, selectedDay, busy: false, onDate: (date: string) => dates.push(date) });
+  t.after(component.dispose);
+  let tree = await component.settle();
+  const view = () => nodes(tree).find(node => node.props?.label === "Calendar view").props;
+  const clickBooking = () => nodes(tree).find(node => node.props?.["aria-haspopup"] === "dialog").props.onClick({ currentTarget: {} });
+  assert.match(text(tree), /Booking total: ₱1,200.00/);
+  assert.doesNotMatch(text(tree), /Private guest/);
+  assert.doesNotMatch(text(tree), /Unavailable/, "Weekly omits checkout holds");
+  assert.equal(nodes(tree).filter(node => node.props?.["aria-haspopup"] === "dialog").length, 1, "only the actual booking opens a dialog");
+  clickBooking();
+  tree = await component.settle();
+  assert.ok(nodes(tree).some(node => node.props?.id === "booking-id"));
+  assert.deepEqual(dates, []);
+  nodes(tree).find(node => node.props?.open === true).props.onOpenChange(false);
+  nodes(tree).find(node => node.props?.["aria-label"]?.startsWith("Open Daily for")).props.onClick();
+  tree = await component.settle();
+  assert.equal(view().value, "daily");
+  assert.deepEqual(dates, ["2026-12-28"]);
+
+  const completedOnly = { ...selectedDay, courts: [{ ...selectedDay.courts[0], intervals: [booking] }] };
+  component.render({ ...component.props(), selectedDay: completedOnly });
+  tree = await component.settle();
+  assert.match(text(tree), /completed/, "Daily keeps completed bookings in allocation details");
+  assert.ok(!nodes(tree).some(node => node.props?.message === "Nothing scheduled for this day."));
+  const timeline = nodes(tree).find(node => node.props?.day?.date === selectedDay.date);
+  assert.deepEqual(timeline.props.day.courts[0].intervals, [], "completed bookings stay out of the occupancy timeline");
+
+  component.render({ ...component.props(), selectedDay: null });
+  tree = await component.settle();
+  view().onChange("monthly");
+  tree = await component.settle();
+  assert.equal(nodes(tree).filter(node => node.type === "button" && text(node).startsWith("Open Daily for")).length, 42);
+  const schedule = nodes(tree).find(node => node.props?.id === "monthly-schedule");
+  assert.equal(nodes(schedule).filter(node => node.type === "li").length, 2, "omit holds and empty days");
+  assert.ok(text(schedule).indexOf("Court repairs") < text(schedule).indexOf("Booking total"));
+  assert.doesNotMatch(text(schedule), /Private guest|Unavailable/);
+  const toggle = () => nodes(tree).find(node => node.props?.["aria-controls"] === "monthly-schedule").props;
+  assert.equal(toggle()["aria-expanded"], true);
+  toggle().onClick();
+  tree = await component.settle();
+  assert.equal(nodes(tree).find(node => node.props?.id === "monthly-schedule").props.hidden, true);
+  toggle().onClick();
+  tree = await component.settle();
+  clickBooking();
+  tree = await component.settle();
+  assert.ok(nodes(tree).some(node => node.props?.id === "booking-id"));
+  nodes(tree).find(node => node.props?.open === true).props.onOpenChange(false);
+  nodes(tree).find(node => node.type === "button" && text(node).startsWith("Open Daily for")).props.onClick();
+  tree = await component.settle();
+  assert.equal(dates.at(-1), "2026-12-27", "adjacent-month date is selectable");
+  assert.equal(view().value, "daily");
 });

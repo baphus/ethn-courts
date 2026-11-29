@@ -1,4 +1,5 @@
 import type { Cell, SheetData } from "write-excel-file/browser";
+import { addDaysManilaStr } from "../courts";
 import { cashCents, type CashFinanceExport } from "./finance-cash";
 
 const text = (value: string | null) => value !== null && /^[=+\-@]/.test(value) ? `'${value}` : value;
@@ -31,9 +32,8 @@ export function buildCashWorkbook({ from, to, generated, totals, entries, paymen
   ];
   summary.push([], [heading("Expense category"), heading("Amount (PHP)")], ...expenseCategories.map(row => [text(row.category), pesos(row.amount)]));
   const days = new Map<string, Record<"booking" | "sales" | "expenses" | "refunds", bigint>>();
-  for (let date = from; date <= to;) {
+  for (let date = from; date <= to; date = addDaysManilaStr(date, 1)) {
     days.set(date, { booking: BigInt(0), sales: BigInt(0), expenses: BigInt(0), refunds: BigInt(0) });
-    const next = new Date(`${date}T00:00:00Z`); next.setUTCDate(next.getUTCDate() + 1); date = next.toISOString().slice(0, 10);
   }
   for (const entry of entries) {
     const day = days.get(entry.date);

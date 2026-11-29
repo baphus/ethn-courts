@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, CalendarDays, Clock, CreditCard, ExternalLink, LayoutDashboard, LogOut, ScrollText, Settings, TriangleAlert, UserRound, Users, ClipboardList, CirclePlay, Building2, type LucideIcon } from "lucide-react";
+import { Bell, BookOpen, CalendarDays, Clock, CreditCard, ExternalLink, LayoutDashboard, LogOut, ScrollText, Settings, TriangleAlert, UserRound, Users, ClipboardList, CirclePlay, Building2, type LucideIcon } from "lucide-react";
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarTrigger } from "@/components/ui/sidebar";
 import Image from "next/image";
 import AdminClock from "./admin-topbar";
@@ -31,6 +31,7 @@ const venueSettings: NavItem[] = [
   { href: "/admin/timing", label: "Timing policy", icon: Clock },
   { href: "/admin/owner-access", label: "Owner access", icon: Users },
   { href: "/admin/activity", label: "Activity Logs", icon: ScrollText },
+  { href: "/admin/manual", label: "Manual", icon: BookOpen },
 ];
 
 export default function AdminSidebar({ email, name, counts }: { email: string; name: string | null; counts: { pendingBookings: number; unreadNotifications: number } | null }) {

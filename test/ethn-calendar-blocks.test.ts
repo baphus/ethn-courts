@@ -16,13 +16,15 @@ test("owner calendar keeps a moderated Open Play on its existing booking interva
     if (sql.includes("FROM ethn.court_allocations")) {
       assert.match(sql, /NOT op\.removed AND a\.state='confirmed' AND COALESCE\(bookings\.status,eb\.status\)='confirmed'/);
       return { rows: [
-        { id: "booking-slot", court_id: "1", starts_at, ends_at, state: "confirmed", booking_id: "booking", guest_name: "Guest", block_id: null, open_play_hidden: true },
+        { id: "booking-slot", court_id: "1", starts_at, ends_at, state: "confirmed", booking_id: "booking", guest_name: "Guest", block_id: null, open_play_hidden: true, booking_total: "1200.00" },
         { id: "pending-slot", court_id: "1", starts_at, ends_at, state: "pending", booking_id: "pending", block_id: null, open_play_hidden: null },
       ] };
     }
     return { rows: [] };
   } }) };
   const { courts } = await getEthnCalendar(pool as never, async () => owner, "2030-01-01");
+  assert.equal(courts[0].intervals[0].bookingTotal, "1200.00");
+  assert.equal(courts[0].intervals[1].bookingTotal, undefined);
   assert.deepEqual(courts[0].intervals.map(({ kind, bookingId, openPlay }) => ({ kind, bookingId, openPlay })), [
     { kind: "booking", bookingId: "booking", openPlay: { hidden: true } },
     { kind: "booking", bookingId: "pending", openPlay: undefined },

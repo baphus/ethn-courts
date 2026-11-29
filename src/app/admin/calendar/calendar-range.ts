@@ -1,8 +1,8 @@
 import { manilaDateStr } from "@/lib/booking/slots";
 import { shiftDate } from "./date-utils";
 
-export type View = "monthly" | "weekly" | "daily" | "schedule";
-export type Interval = { id: string; startsAt: string; endsAt: string; state: string; kind: "booking" | "maintenance" | "private" | "open_play" | "deleted_booking"; bookingId: string | null; guestName: string | null; blockId: string | null; reason: string | null; slotCount?: number; openPlay?: { hidden: boolean } };
+export type View = "monthly" | "weekly" | "daily";
+export type Interval = { id: string; startsAt: string; endsAt: string; state: string; kind: "booking" | "maintenance" | "private" | "open_play" | "deleted_booking"; bookingId: string | null; guestName: string | null; blockId: string | null; reason: string | null; slotCount?: number; bookingTotal?: string; openPlay?: { hidden: boolean } };
 export type Calendar = { date: string; serverNow: string; window: { startsAt: string; endsAt: string }; courts: { id: string; name: string; active: boolean; intervals: Interval[] }[] };
 
 export function visibleCalendar(day: Calendar): Calendar {
@@ -22,6 +22,21 @@ export function rangeDates(date: string, view: View): string[] {
   }
   const start = shiftDate(first, -((firstDate.getUTCDay() + 6) % 7));
   return Array.from({ length: 7 }, (_, index) => shiftDate(start, index));
+}
+
+export function monthGridDates(dates: string[]): string[] {
+  const first = dates[0];
+  const start = shiftDate(first, -new Date(`${first}T12:00:00Z`).getUTCDay());
+  return Array.from({ length: 42 }, (_, index) => shiftDate(start, index));
+}
+
+export const isBookingEvent = (item: Interval) => item.kind === "booking" && item.state !== "held" && item.state !== "expired" && item.bookingId !== null;
+
+export function dayEvents(day: Calendar) {
+  return day.courts.flatMap(court => court.intervals
+    .filter(item => isBookingEvent(item) || item.state !== "held" && item.kind !== "booking" && item.kind !== "deleted_booking")
+    .map(item => ({ court, item })))
+    .sort((a, b) => a.item.startsAt.localeCompare(b.item.startsAt));
 }
 
 export function stepPeriod(date: string, view: View, direction: number): string {

@@ -18,6 +18,12 @@
 - Open Play reuses its existing atomic service and public listing: required title, optional description and informational fee defaulting to zero; no registration, capacity or payment collection. Existing opening-hours rules apply.
 - Success closes and resets the form and refreshes calendar; errors retain entries. Uncertain saves require checking refreshed calendar before retry. Owner/staff permissions, future/horizon rules and existing edit/remove workflows remain unchanged. No schema migration needed for this amendment.
 
+## Monthly schedule and week summaries
+
+- Monthly shows a six-week grid with distinct booking counts and court-event markers. Selecting a grid date or a weekly day opens Daily directly, including adjacent-month dates. Booking cards in Weekly and Monthly schedule instead open the existing booking dialog. Daily retains block actions and lists completed bookings below the occupancy timeline. Weekly omits checkout holds; Daily still shows them as unavailable time.
+- The schedule below the month grid is visible by default and lists the displayed Manila operating month’s bookings (including completed bookings), closures, and Open Plays in date/time order. It omits holds and empty days. Continuing allocations appear once per court, on the first displayed day they overlap.
+- The Owner-only calendar read adds optional `bookingTotal` (decimal peso string) for non-held booking allocations, including historical extension allocations. It is the whole booking total, not the allocation price or payment collected. Week and schedule cards omit guest names; Daily and booking detail are unchanged in that respect.
+
 ## Booking summaries — 2026-11-26
 
 - The existing owner calendar read includes optional `slotCount` on non-held booking allocations. It uses the booked duration and interval snapshot, not current venue settings. Blocks and held allocations omit it. Calendar access is unchanged.
