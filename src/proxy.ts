@@ -83,6 +83,19 @@ export default async function proxy(request: NextRequest) {
 
   if (["/api/ethn/availability", "/api/checkout", "/api/checkout/release", "/api/checkout/proofs", "/api/checkout/submit", "/api/checkout/receipt", "/api/checkout/track", "/api/holds", "/api/holds/reclaim", "/api/proofs/upload-url", "/api/submit"].includes(request.nextUrl.pathname)) return NextResponse.next();
 
+  const path = request.nextUrl.pathname;
+  // Public home needs only Auth recovery redirects, never session verification.
+  if (path === "/") {
+    const code = request.nextUrl.searchParams.get("code");
+    const errorCode = request.nextUrl.searchParams.get("error_code");
+    if (code || errorCode) {
+      const url = request.nextUrl.clone();
+      url.pathname = code ? "/auth/callback" : "/auth/error";
+      return NextResponse.redirect(url);
+    }
+    return NextResponse.next();
+  }
+
   let getResponse = () => NextResponse.next();
   let userId: string | null = null;
   try {
@@ -97,19 +110,6 @@ export default async function proxy(request: NextRequest) {
     userId = null;
   }
 
-  const path = request.nextUrl.pathname;
-  // Stranded recovery codes: when Supabase's redirect falls back to the Site
-  // URL, /?code=… (or /?error=…) lands on the marketing page. Hand the code to
-  // the exchange route and failures to the error page instead.
-  if (path === "/") {
-    const code = request.nextUrl.searchParams.get("code");
-    const errorCode = request.nextUrl.searchParams.get("error_code");
-    if (code || errorCode) {
-      const url = request.nextUrl.clone();
-      url.pathname = code ? "/auth/callback" : "/auth/error";
-      return NextResponse.redirect(url);
-    }
-  }
   if (path.startsWith("/admin") && !userId) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
