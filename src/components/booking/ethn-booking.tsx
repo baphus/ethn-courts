@@ -534,7 +534,7 @@ export default function EthnBooking({ bookingPage = false, afterBooking }: { boo
 
         <div className="ethn-fade relative z-20 mx-auto mt-4 flex items-center justify-center gap-2 sm:gap-3">
           <a href="/book" className="inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-lg public-cta-primary public-cta-on-dark px-3 text-xs font-extrabold transition-colors sm:min-h-12 sm:w-auto sm:px-7 sm:text-sm">Book a court <span aria-hidden="true" className="ml-2">→</span></a>
-          <a href={VENUE_MAP_LINK} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-lg public-cta-secondary public-cta-on-dark px-3 text-xs font-bold transition-colors sm:min-h-12 sm:w-auto sm:px-7 sm:text-sm"><MapPin className="size-4" aria-hidden="true" />Find us on Google Maps</a>
+          <a href={VENUE_MAP_LINK} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-lg public-cta-secondary public-cta-on-dark px-3 text-xs font-bold transition-colors sm:min-h-12 sm:w-auto sm:px-7 sm:text-sm"><MapPin className="size-4" aria-hidden="true" />Get directions</a>
         </div>
 
         <div className="ethn-court pointer-events-none mx-auto mt-4 grid h-[min(62vw,22rem)] w-full max-w-5xl place-items-center sm:-mt-40 sm:h-[min(34vw,26rem)]">
