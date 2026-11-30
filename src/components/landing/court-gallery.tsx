@@ -51,13 +51,13 @@ export default function CourtGallery() {
       </div>
 
       <Dialog open={selected !== null} onOpenChange={open => { if (!open) setSelected(null); }}>
-        <DialogContent className="grid h-[calc(100dvh-1rem)] max-h-none w-[calc(100%-1rem)] max-w-none grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden bg-black p-3 text-white ring-0 sm:h-[calc(100dvh-2rem)] sm:w-[calc(100%-2rem)] sm:p-4" overlayClassName="bg-black/90" aria-describedby="court-photo-caption">
-          <DialogTitle className="pr-10 text-base text-white">{photo?.caption}</DialogTitle>
+        <DialogContent className="grid h-[calc(100dvh-1rem)] max-h-none w-[calc(100%-1rem)] max-w-none grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden bg-black p-3 text-white ring-0 [&_[data-slot=dialog-close]]:top-3 [&_[data-slot=dialog-close]]:right-3 [&_[data-slot=dialog-close]]:z-10 [&_[data-slot=dialog-close]]:size-11 [&_[data-slot=dialog-close]]:bg-white/15 [&_[data-slot=dialog-close]]:text-white [&_[data-slot=dialog-close]]:hover:bg-white/25 sm:h-[calc(100dvh-2rem)] sm:w-[calc(100%-2rem)] sm:p-4" overlayClassName="bg-black/90" aria-describedby="court-photo-caption">
+          <DialogTitle className="pr-12 text-base text-white">{photo?.caption}</DialogTitle>
           <DialogDescription id="court-photo-caption" className="sr-only">Photo {selected === null ? 0 : selected + 1} of {courtPhotos.length}. Use previous and next buttons to browse.</DialogDescription>
-          {photo && <div className="relative min-h-0 overflow-hidden">
-            <img src={`/court-gallery/${photo.file}`} alt={photo.alt} className="size-full object-contain" />
-            <Button type="button" variant="secondary" size="icon" aria-label="Previous photo" onClick={() => selectRelative(-1)} className="absolute left-2 top-1/2 min-h-11 min-w-11 -translate-y-1/2 rounded-full bg-black/65 text-white hover:bg-black/85"><ChevronLeft aria-hidden="true" /></Button>
-            <Button type="button" variant="secondary" size="icon" aria-label="Next photo" onClick={() => selectRelative(1)} className="absolute right-2 top-1/2 min-h-11 min-w-11 -translate-y-1/2 rounded-full bg-black/65 text-white hover:bg-black/85"><ChevronRight aria-hidden="true" /></Button>
+          {photo && <div className="relative flex min-h-0 items-center justify-center overflow-hidden" onClick={event => { if (event.target === event.currentTarget) setSelected(null); }}>
+            <img src={`/court-gallery/${photo.file}`} alt={photo.alt} className="max-h-full max-w-full object-contain" />
+            <Button type="button" variant="secondary" size="icon" aria-label="Previous photo" onClick={event => { event.stopPropagation(); selectRelative(-1); }} className="absolute left-2 top-1/2 min-h-11 min-w-11 -translate-y-1/2 rounded-full bg-black/65 text-white hover:bg-black/85"><ChevronLeft aria-hidden="true" /></Button>
+            <Button type="button" variant="secondary" size="icon" aria-label="Next photo" onClick={event => { event.stopPropagation(); selectRelative(1); }} className="absolute right-2 top-1/2 min-h-11 min-w-11 -translate-y-1/2 rounded-full bg-black/65 text-white hover:bg-black/85"><ChevronRight aria-hidden="true" /></Button>
           </div>}
           <p className="text-center text-sm text-white/80">{selected === null ? 0 : selected + 1} / {courtPhotos.length}</p>
         </DialogContent>
