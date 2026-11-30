@@ -1,3 +1,11 @@
+"use client";
+
+import { useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+
 export const courtPhotos = [
   { file: "IMG-9026.jpg", caption: "Welcome to ETHN Courts", alt: "ETHN Courts banner beside an outdoor pickleball court" },
   { file: "IMG-9027.jpg", caption: "Sunset over the courts", alt: "Pickleball courts and net beneath a colorful sunset sky" },
@@ -11,6 +19,10 @@ export const courtPhotos = [
 ];
 
 export default function CourtGallery() {
+  const [selected, setSelected] = useState<number | null>(null);
+  const photo = selected === null ? null : courtPhotos[selected];
+  const selectRelative = (offset: number) => setSelected(current => current === null ? null : (current + offset + courtPhotos.length) % courtPhotos.length);
+
   return (
     <section id="court-gallery" aria-labelledby="court-gallery-title" className="landing-type bg-background px-0 py-8 text-foreground sm:py-12">
       <div className="mx-auto max-w-3xl">
@@ -30,11 +42,26 @@ export default function CourtGallery() {
         </header>
         <div aria-hidden="true" className="mb-1 border-b border-border"><div className="mx-auto h-0.5 w-16 bg-[#17252e]" /></div>
         <div aria-label="Court photos" className="grid grid-cols-3 gap-[2px]">
-          {courtPhotos.map((photo) => (
-            <img key={photo.file} src={`/court-gallery/${photo.file}`} alt={photo.alt} loading="lazy" className="block aspect-[4/5] w-full object-cover transition hover:brightness-95" />
+          {courtPhotos.map((item, index) => (
+            <button key={item.file} type="button" aria-label={`View ${item.caption}`} onClick={() => setSelected(index)} className="group relative aspect-[4/5] overflow-hidden bg-muted focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring">
+              <img src={`/court-gallery/${item.file}`} alt={item.alt} loading="lazy" className="size-full object-cover transition duration-200 group-hover:brightness-90 group-active:scale-[.98] motion-reduce:transition-none" />
+            </button>
           ))}
         </div>
       </div>
+
+      <Dialog open={selected !== null} onOpenChange={open => { if (!open) setSelected(null); }}>
+        <DialogContent className="grid h-[calc(100dvh-1rem)] max-h-none w-[calc(100%-1rem)] max-w-none grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden bg-black p-3 text-white ring-0 sm:h-[calc(100dvh-2rem)] sm:w-[calc(100%-2rem)] sm:p-4" overlayClassName="bg-black/90" aria-describedby="court-photo-caption">
+          <DialogTitle className="pr-10 text-base text-white">{photo?.caption}</DialogTitle>
+          <DialogDescription id="court-photo-caption" className="sr-only">Photo {selected === null ? 0 : selected + 1} of {courtPhotos.length}. Use previous and next buttons to browse.</DialogDescription>
+          {photo && <div className="relative min-h-0 overflow-hidden">
+            <img src={`/court-gallery/${photo.file}`} alt={photo.alt} className="size-full object-contain" />
+            <Button type="button" variant="secondary" size="icon" aria-label="Previous photo" onClick={() => selectRelative(-1)} className="absolute left-2 top-1/2 min-h-11 min-w-11 -translate-y-1/2 rounded-full bg-black/65 text-white hover:bg-black/85"><ChevronLeft aria-hidden="true" /></Button>
+            <Button type="button" variant="secondary" size="icon" aria-label="Next photo" onClick={() => selectRelative(1)} className="absolute right-2 top-1/2 min-h-11 min-w-11 -translate-y-1/2 rounded-full bg-black/65 text-white hover:bg-black/85"><ChevronRight aria-hidden="true" /></Button>
+          </div>}
+          <p className="text-center text-sm text-white/80">{selected === null ? 0 : selected + 1} / {courtPhotos.length}</p>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }
