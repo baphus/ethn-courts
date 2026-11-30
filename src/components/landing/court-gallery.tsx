@@ -1,4 +1,7 @@
 export const courtPhotos = [
+  { file: "IMG-9026.jpg", caption: "Welcome to ETHN Courts", alt: "ETHN Courts banner beside an outdoor pickleball court" },
+  { file: "IMG-9027.jpg", caption: "Sunset over the courts", alt: "Pickleball courts and net beneath a colorful sunset sky" },
+  { file: "IMG-9028.jpg", caption: "Ready to play", alt: "Pickleball paddle and ball resting on the painted court lines" },
   { file: "c9Uh1G3i.jpg", caption: "Two courts, one view", alt: "Wide view of both outdoor pickleball courts under a cloudy sky" },
   { file: "Bb0_EPB6.jpg", caption: "Courtside with a view", alt: "Pickleball net and painted court lines with hills in the background" },
   { file: "GB8lSjyf.jpg", caption: "From the baseline", alt: "Blue and orange pickleball court viewed from behind the baseline" },
