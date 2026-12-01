@@ -34,7 +34,7 @@ export function CashActivity({ from, to }: { from: string; to: string }) {
         <div className="min-w-0 rounded-xl border bg-card p-5 shadow-sm"><div className="mb-5"><h3 className="font-semibold">Receipts vs outflows</h3><p className="mt-1 text-sm text-muted-foreground">Receipts: booking payments + other sales. Outflows: expenses + refunds.</p></div>
           {report ? <div className="h-72 w-full"><ResponsiveContainer><LineChart data={report.daily.map(day => ({ date: day.date, receipts: Number(day.bookingPayments) + Number(day.otherSales), outflows: Number(day.expenses) + Number(day.refunds) }))}>
             <CartesianGrid strokeDasharray="4 4" vertical={false} /><XAxis dataKey="date" tick={{ fontSize: 11 }} /><YAxis tick={{ fontSize: 11 }} /><Tooltip formatter={value => pesos.format(Number(value))} /><Legend />
-            {series.map(([key, label], i) => <Line key={key} dataKey={key} name={label} stroke={`var(--chart-${i + 1})`} strokeWidth={2} strokeDasharray={i ? `${i + 2} ${i + 1}` : undefined} dot={false} />)}
+            {series.map(([key, label], i) => <Line key={key} dataKey={key} name={label} stroke={i ? "#ef4444" : "#0ea5e9"} strokeWidth={2} strokeDasharray={i ? `${i + 2} ${i + 1}` : undefined} dot={false} />)}
           </LineChart></ResponsiveContainer></div> : !error && <Skeleton className="h-72 w-full motion-reduce:animate-none" />}
         </div>
         <aside className="space-y-4"><section className="rounded-xl border bg-card p-5 shadow-sm"><h3 className="font-semibold">Payment methods</h3><p className="mt-1 text-xs text-muted-foreground">Verified booking receipts</p><div className="mt-4 space-y-3">{!report && !error && <LoadingRows label="Loading payment methods" />}
