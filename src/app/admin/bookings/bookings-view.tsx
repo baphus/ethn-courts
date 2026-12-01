@@ -2,6 +2,7 @@
 
 import { Input } from "@/components/ui/input";
 import { DateField } from "@/components/ui/date-field";
+import { FormSelect } from "@/components/ui/form-select";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -29,9 +30,9 @@ import { GuestName } from "../guest-name";
 import { formatPlayTime } from "./booking-play-time";
 
 
-type Result = { rows: (BookingSummary & { canApprove: boolean; canRefund: boolean; canDelete: boolean; trackingCode: string | null; guestEmail: string | null; guestPhone: string | null; courtNames: string[]; slotCount: number; playTimes: { startsAt: string; endsAt: string; courts: string[] }[] })[]; page: number; limit: number; total: number };
-const headers = ["Tracking no.", "Customer", "Contact", "Booking date", "Courts", "No. of slots", "Play time", "Status", "Total", "Date booked", "Actions"];
-const initial: Filters = { q: "", status: [], from: "", to: "", page: 1 };
+type Result = { rows: (BookingSummary & { canApprove: boolean; canRefund: boolean; canDelete: boolean; trackingCode: string | null; guestEmail: string | null; guestPhone: string | null; remarks: string | null; courtNames: string[]; slotCount: number; playTimes: { startsAt: string; endsAt: string; courts: string[] }[] })[]; remarksOptions: string[]; page: number; limit: number; total: number };
+const headers = ["Tracking no.", "Customer", "Contact", "Booking date", "Courts", "No. of slots", "Play time", "Remarks", "Status", "Total", "Date booked", "Actions"];
+const initial: Filters = { q: "", status: [], from: "", to: "", remarks: "", page: 1 };
 const input = "h-9 rounded-sm border bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
 export default function BookingsView() {
@@ -40,7 +41,7 @@ export default function BookingsView() {
   const [view, setView] = useState<"list" | "grid">("list");
   const [filters, setFilters] = useState(initial); const [ready, setReady] = useState(false);
   const [search, setSearch] = useState(""); const [draft, setDraft] = useState(initial); const [open, setOpen] = useState(false);
-  const [result, setResult] = useState<Result | null>(null); const [loading, setLoading] = useState(true); const [error, setError] = useState(""); const [refresh, setRefresh] = useState(0);
+  const [result, setResult] = useState<Result | null>(null); const [remarksOptions, setRemarksOptions] = useState<string[]>([]); const [loading, setLoading] = useState(true); const [error, setError] = useState(""); const [refresh, setRefresh] = useState(0);
   const [selectedRow, setSelected] = useState<string | null>(null);
   const [initialAction, setInitialAction] = useState<"approve" | "reject" | "refund" | undefined>();
   function openBooking(id: string, action?: "approve" | "reject" | "refund") {
@@ -130,8 +131,9 @@ export default function BookingsView() {
   function update(next: Filters, replace = false) { const params = new URLSearchParams(serializeFilters(next)); const booking = new URLSearchParams(window.location.search).get("booking"); if (booking) params.set("booking", booking); const qs = params.toString(); window.history[replace ? "replaceState" : "pushState"](null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`); setFilters(next); }
   useEffect(() => { if (!ready || search.trim() === filters.q) return; const timer = setTimeout(() => update({ ...filters, q: search.trim(), page: 1 }, true), 300); return () => clearTimeout(timer); }, [search, filters, ready]);
   useEffect(() => { if (!ready) return; const controller = new AbortController(); setLoading(true); setError(""); const params = new URLSearchParams(serializeFilters(filters)); if (filters.q) params.set("q", filters.q); params.set("page", String(filters.page)); params.set("limit", "20"); params.set("excludeCompleted", "true"); void request<Result>(`/api/ethn/admin/bookings?${params}`, controller.signal).then(data => { if (!controller.signal.aborted) { const last = Math.min(1000, Math.max(1, Math.ceil(data.total / data.limit))); if (filters.page > last) update({ ...filters, page: last }, true); else setResult(data); } }).catch(e => { if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Service unavailable. Please try again."); }).finally(() => { if (!controller.signal.aborted) setLoading(false); }); return () => controller.abort(); }, [filters, refresh, ready]);
+  useEffect(() => { if (!ready) return; const controller = new AbortController(); const params = new URLSearchParams(); for (const status of filters.status) params.append("status", status); if (filters.from) params.set("from", filters.from); if (filters.to) params.set("to", filters.to); params.set("remarksOptions", "true"); params.set("limit", "1"); params.set("excludeCompleted", "true"); void request<Result>(`/api/ethn/admin/bookings?${params}`, controller.signal).then(data => { if (!controller.signal.aborted) setRemarksOptions(data.remarksOptions); }).catch(() => {}); return () => controller.abort(); }, [filters.status, filters.from, filters.to, refresh, ready]);
   const invalidRange = !!draft.from && !!draft.to && draft.from > draft.to;
-  const active = Number(!!filters.status.length) + Number(!!filters.from || !!filters.to);
+  const active = Number(!!filters.status.length) + Number(!!filters.from || !!filters.to) + Number(!!filters.remarks);
   return <div className="w-full space-y-5 pb-24">
 
     <header className="border-b pb-6"><h1 className="text-2xl font-semibold tracking-tight">Bookings</h1><p className="mt-2 text-sm text-muted-foreground">Find and review reservations.</p></header>
@@ -149,8 +151,9 @@ export default function BookingsView() {
           <details key={open ? "open" : "closed"} open={!!(filters.from || filters.to)} className="group border-t py-2"><summary className="flex cursor-pointer list-none items-center gap-2 py-1 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden"><CalendarDays className="size-4" aria-hidden="true" /> Booking date <ChevronDown className="size-4 -rotate-90 text-muted-foreground group-open:rotate-0" aria-hidden="true" /></summary>
             <div className="grid grid-cols-2 gap-2 pt-2"><label className="grid min-w-0 gap-1 text-xs font-medium">From date<DateField value={draft.from} onValueChange={value => setDraft({ ...draft, from: value })} /></label><label className="grid min-w-0 gap-1 text-xs font-medium">To date<DateField value={draft.to} onValueChange={value => setDraft({ ...draft, to: value })} /></label></div>
           </details>
+          <div className="border-t py-3"><label className="grid gap-1.5 text-sm font-medium">Remarks<FormSelect value={draft.remarks || null} placeholder="All remarks" onValueChange={value => setDraft({ ...draft, remarks: value ?? "" })} options={[{ value: "", label: "All remarks" }, ...remarksOptions.map(value => ({ value, label: <span title={value}>{value.length > 50 ? `${value.slice(0, 47)}…` : value}</span> }))]} /></label></div>
           {invalidRange && <p role="alert" className="mb-2 text-sm text-destructive">End date must be on or after start date.</p>}
-          <div className="border-t pt-3"><Button className="w-full" disabled={invalidRange} onClick={() => { update({ ...filters, status: draft.status, from: draft.from, to: draft.to, page: 1 }); setOpen(false); }}>Apply</Button></div>
+          <div className="border-t pt-3"><Button className="w-full" disabled={invalidRange} onClick={() => { update({ ...filters, status: draft.status, from: draft.from, to: draft.to, remarks: draft.remarks, page: 1 }); setOpen(false); }}>Apply</Button></div>
         </PopoverContent>
       </Popover>
       <div role="group" aria-label="Quick status filters" className="flex flex-wrap gap-2">
@@ -184,12 +187,13 @@ export default function BookingsView() {
               <dt>Courts</dt><dd className="wrap-anywhere">{row.courtNames.join(", ") || "—"}</dd>
               <dt>Play time</dt><dd>{row.playTimes.length ? <ul className="space-y-1">{row.playTimes.map(range => <li key={range.startsAt + "/" + range.endsAt}>{formatPlayTime(range.startsAt, range.endsAt, row.operatingDate)}{row.playTimes.length > 1 && <span className="block wrap-anywhere text-xs text-muted-foreground">{range.courts.join(", ")}</span>}</li>)}</ul> : "—"}</dd>
               <dt>Slots</dt><dd className="tabular-nums">{row.slotCount}</dd>
+              <dt>Remarks</dt><dd title={row.remarks ?? undefined} className="line-clamp-2 wrap-anywhere">{row.remarks || "—"}</dd>
               <dt>Date booked</dt><dd>{dateTime(row.createdAt)}</dd>
             </dl>
             <div className="mt-auto flex items-center justify-between gap-3 border-t pt-3"><span className="text-sm font-medium tabular-nums">Total {money(row.total)}</span>{actions(row)}</div>
           </li>)}
         </ul>}
-      </div> : <ResultsTable label="Booking results table" loadingLabel="Loading bookings" headers={headers} numeric={["Total", "No. of slots"]} minWidth="min-w-[76rem]" loading={loading}>
+      </div> : <ResultsTable label="Booking results table" loadingLabel="Loading bookings" headers={headers} numeric={["Total", "No. of slots"]} minWidth="min-w-[88rem]" loading={loading}>
           {!error && result?.rows.map(row => <tr key={row.id}>
             <td className={cell + " whitespace-nowrap font-mono text-xs"}>{row.trackingCode || "—"}</td>
             <td className={cell + " font-medium"}><GuestName name={row.guestName} email={row.guestEmail} /></td>
@@ -198,6 +202,7 @@ export default function BookingsView() {
             <td className={cell + " min-w-28"}>{row.courtNames.length ? <ul className="max-w-48 space-y-0.5 wrap-anywhere">{row.courtNames.map(court => <li key={court}>{court}</li>)}</ul> : "—"}</td>
             <td className={cell + " text-right tabular-nums"}>{row.slotCount}</td>
             <td className={cell}>{row.playTimes.length ? <ul className="space-y-1">{row.playTimes.map(range => <li key={range.startsAt + "/" + range.endsAt}><span className="whitespace-nowrap">{formatPlayTime(range.startsAt, range.endsAt, row.operatingDate)}</span>{row.playTimes.length > 1 && <span className="block text-xs text-muted-foreground">{range.courts.join(", ")}</span>}</li>)}</ul> : "—"}</td>
+            <td className={cell + " min-w-44 max-w-64"}><span title={row.remarks ?? undefined} className="line-clamp-2 wrap-anywhere">{row.remarks || "—"}</span></td>
             <td className={cell}><BookingStatusBadge state={row.status} /></td>
             <td className={cell + " text-right font-medium tabular-nums"}>{money(row.total)}</td>
             <td className={cell + " whitespace-nowrap text-xs text-muted-foreground"}>{dateTime(row.createdAt)}</td>

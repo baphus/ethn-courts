@@ -14,10 +14,24 @@ test("query validation rejects malformed or unbounded parameters", async () => {
   let connections = 0;
   const pool = { connect: async () => { connections++; throw new Error("unexpected DB access"); } };
   const verify = async () => staff;
-  for (const query of ["q=x&q=y", "unknown=x", "excludeCompleted=false", "excludeCompleted=true&excludeCompleted=true", "status=held", "status=pending&status=held", "status=expired", "status=pending&status=rejected&status=confirmed&status=completed&status=cancelled&status=refunded&status=pending", "archived=true", "archived=false", "archived=all", "archived=include", "page=1001", "limit=0", "from=2026-02-30", "from=2026-01-02&to=2026-01-01"]) {
+  for (const query of ["q=x&q=y", "remarks=x&remarks=y", `remarks=${"x".repeat(501)}`, "unknown=x", "excludeCompleted=false", "remarksOptions=false", "excludeCompleted=true&excludeCompleted=true", "status=held", "status=pending&status=held", "status=expired", "status=pending&status=rejected&status=confirmed&status=completed&status=cancelled&status=refunded&status=pending", "archived=true", "archived=false", "archived=all", "archived=include", "page=1001", "limit=0", "from=2026-02-30", "from=2026-01-02&to=2026-01-01"]) {
     await assert.rejects(searchEthnBookings(pool as never, verify, new URLSearchParams(query)), /INVALID_INPUT/);
   }
   assert.equal(connections, 0);
+});
+
+test("remarks filter uses exact match and returns projected options and rows", async () => {
+  const queries: { sql: string; values: unknown[] }[] = [];
+  const row = { id: uuid(), guest_name: "Alex", status: "confirmed", operating_date: "2026-12-01", created_at: new Date("2026-12-01T00:00:00Z"), total: "200.00", item_count: 1, tracking_code: "ABC", guest_email: null, guest_phone: null, remarks: "Court reserved for a yoga session", can_approve: false, can_refund: false };
+  const authClient = { query: async () => ({ rows: [{ role: "owner" }] }), release() {} };
+  const client = { async query(sql: string, values: unknown[] = []) { queries.push({ sql, values }); if (sql.startsWith("BEGIN") || sql === "COMMIT") return { rows: [] }; if (sql.includes("count(*)::int AS total")) return { rows: [{ total: 1 }] }; if (sql.includes("SELECT DISTINCT b.remarks")) return { rows: [{ remarks: row.remarks }] }; if (sql.includes("ORDER BY b.created_at")) return { rows: [row] }; if (sql.includes("FROM ethn.booking_items i JOIN")) return { rows: [] }; throw new Error(`unexpected query: ${sql}`); }, release() {} };
+  let connects = 0;
+  const result = await searchEthnBookings({ connect: async () => connects++ === 0 ? authClient : client } as never, async () => owner, new URLSearchParams({ remarks: row.remarks, remarksOptions: "true" }));
+  assert.equal(result.rows[0].remarks, row.remarks);
+  assert.deepEqual(result.remarksOptions, [row.remarks]);
+  const count = queries.find(query => query.sql.includes("count(*)::int AS total"));
+  assert.match(count?.sql ?? "", /b\.remarks = \$1/);
+  assert.deepEqual(count?.values, [row.remarks]);
 });
 
 test("restricted staff dashboard and booking reads on disposable ETHN database", { skip: !url || !adminUrl }, async () => {

@@ -68,16 +68,16 @@ export async function ethnDashboard(pool: Db, verify: StaffVerifier) {
 }
 
 export async function searchEthnBookings(pool: Db, verify: StaffVerifier, params: URLSearchParams) {
-  const allowed = new Set(["q", "status", "from", "to", "page", "limit", "excludeCompleted"]);
+  const allowed = new Set(["q", "status", "from", "to", "remarks", "remarksOptions", "page", "limit", "excludeCompleted"]);
   for (const key of new Set(params.keys())) if (!allowed.has(key) || (key !== "status" && params.getAll(key).length !== 1)) invalid();
   const q = (params.get("q") ?? "").trim();
   const selected = params.getAll("status");
-  const excludeCompleted = params.get("excludeCompleted");
-  if (excludeCompleted !== null && excludeCompleted !== "true") invalid();
+  const excludeCompleted = params.get("excludeCompleted"), includeRemarksOptions = params.get("remarksOptions");
+  if (excludeCompleted !== null && excludeCompleted !== "true" || includeRemarksOptions !== null && includeRemarksOptions !== "true") invalid();
   if (selected.length === 1 && selected[0] === "") selected.pop();
-  const from = params.get("from") ?? "", to = params.get("to") ?? "";
+  const from = params.get("from") ?? "", to = params.get("to") ?? "", remarks = params.get("remarks")?.trim() ?? "";
   const pageRaw = params.get("page") ?? "1", limitRaw = params.get("limit") ?? "20";
-  if (q.length > 100 || selected.length > statuses.size || selected.some(status => !statuses.has(status)) || (from && !date(from)) || (to && !date(to)) || (from && to && from > to) || !/^\d+$/.test(pageRaw) || !/^\d+$/.test(limitRaw)) invalid();
+  if (q.length > 100 || remarks.length > 500 || selected.length > statuses.size || selected.some(status => !statuses.has(status)) || (from && !date(from)) || (to && !date(to)) || (from && to && from > to) || !/^\d+$/.test(pageRaw) || !/^\d+$/.test(limitRaw)) invalid();
   const page = Number(pageRaw), limit = Number(limitRaw);
   if (page < 1 || page > 1000 || limit < 1 || limit > 50) invalid();
   const actor = await getStaff(pool, verify);
@@ -91,6 +91,8 @@ export async function searchEthnBookings(pool: Db, verify: StaffVerifier, params
   }
   if (from) { values.push(from); filters.push(`b.operating_date >= $${values.length}::date`); }
   if (to) { values.push(to); filters.push(`b.operating_date <= $${values.length}::date`); }
+  const optionFilters = [...filters]; const optionValues = [...values];
+  if (remarks) { values.push(remarks); filters.push(`b.remarks = $${values.length}`); }
   if (q) {
     const search: string[] = [];
     if (uuid.test(q)) { values.push(q); search.push(`b.id = $${values.length}::uuid`); }
@@ -106,8 +108,10 @@ export async function searchEthnBookings(pool: Db, verify: StaffVerifier, params
   try {
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     const total = Number((await client.query(`SELECT count(*)::int AS total FROM ethn.bookings b ${where}`, values)).rows[0].total);
-    const rows = await client.query<SummaryRow & { tracking_code: string | null; guest_email: string | null; guest_phone: string | null; can_approve: boolean; can_refund: boolean }>(`SELECT b.id, b.guest_name, b.status, b.operating_date::text, b.created_at, b.total::text,
-      b.tracking_code, b.guest_email, b.guest_phone,
+    const optionWhere = `WHERE ${optionFilters.join(" AND ")} AND b.remarks IS NOT NULL AND b.remarks <> ''`;
+    const remarksOptions = includeRemarksOptions ? (await client.query<{ remarks: string }>(`SELECT DISTINCT b.remarks FROM ethn.bookings b ${optionWhere} ORDER BY b.remarks LIMIT 100`, optionValues)).rows.map(row => row.remarks) : [];
+    const rows = await client.query<SummaryRow & { tracking_code: string | null; guest_email: string | null; guest_phone: string | null; remarks: string | null; can_approve: boolean; can_refund: boolean }>(`SELECT b.id, b.guest_name, b.status, b.operating_date::text, b.created_at, b.total::text,
+      b.tracking_code, b.guest_email, b.guest_phone, b.remarks,
       (b.status = 'pending'
          AND (SELECT min(i.starts_at) > statement_timestamp() FROM ethn.booking_items i WHERE i.booking_id=b.id) IS TRUE
          AND (SELECT count(*) = 1 AND bool_and(p.status='unverified' AND r.id IS NOT NULL)
@@ -138,7 +142,7 @@ export async function searchEthnBookings(pool: Db, verify: StaffVerifier, params
     }
     await client.query("COMMIT");
     const owner = actor.role === "owner";
-    return { rows: rows.rows.map(row => ({ ...summary(row), canApprove: owner && row.can_approve, canRefund: owner && row.can_refund, canDelete: owner, trackingCode: row.tracking_code, guestEmail: row.guest_email, guestPhone: row.guest_phone, ...summarizeBookingSchedule(schedules.get(row.id) ?? []) })), page, limit, total };
+    return { rows: rows.rows.map(row => ({ ...summary(row), canApprove: owner && row.can_approve, canRefund: owner && row.can_refund, canDelete: owner, trackingCode: row.tracking_code, guestEmail: row.guest_email, guestPhone: row.guest_phone, remarks: row.remarks, ...summarizeBookingSchedule(schedules.get(row.id) ?? []) })), remarksOptions, page, limit, total };
   } catch (error) { discardClient=await rollback(client); throw error; }
   finally { client.release(discardClient); }
 }
