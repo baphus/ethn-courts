@@ -18,7 +18,7 @@ import { manilaDateStr } from "@/lib/booking/slots";
 import { cellPrice, money, rows, summarize, toggleHour, type Availability, type Selection } from "./selection";
 
 type Method = { id: string; name: string };
-const remarkPresets = ["Court reserved for a yoga session", "Court reserved for a training session", "Court reserved for a tournament", "Court reserved for a private event", "Court reserved for a corporate event"];
+const remarkPresets = ["Payment later", "Yoga session", "Training session", "Tournament", "Private event", "Corporate event"];
 export default function NewBooking() {
   const confirm = useConfirm();
   const invalidate = useInvalidateOwnerResources();
