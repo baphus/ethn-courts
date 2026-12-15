@@ -25,6 +25,7 @@ import { CalendarDays, Check, CircleCheck, ClipboardList, Clock3, CreditCard, Do
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { continuousRanges, priceItems, validateGuest } from "@/lib/booking/core";
+import { resumableCheckout } from "@/lib/booking/checkout-draft";
 import { suggestEmailDomain } from "@/lib/booking/email";
 import { manilaDateStr } from "@/lib/booking/slots";
 import { acceptedDate, addDays, bookingDate, gridSlotCount, gridTimes, handoffRanges, selectionPricing, toggleSlot, slotDate, slots, validDate, type Window, type Occupied, type Range } from "./ethn-selection";
@@ -47,6 +48,13 @@ type Result = CheckoutReceipt | { booked: true; trackingToken: string; code: str
 const STORAGE = "ethn-checkout-v1";
 const OWNER = "ethn-owner-v1";
 const RECEIPT = "ethn-checkout-receipt-v1";
+const PROGRESS = "ethn-checkout-progress-v1";
+// localStorage survives reload, tab close and payment-app detours; sessionStorage fallback reads drafts saved before this change.
+const store = {
+  get: (key: string) => localStorage.getItem(key) ?? sessionStorage.getItem(key),
+  set: (key: string, value: string) => localStorage.setItem(key, value),
+  remove: (key: string) => { localStorage.removeItem(key); sessionStorage.removeItem(key); },
+};
 const pesos = (cents: bigint) => `${cents / BigInt(100)}.${(cents % BigInt(100)).toString().padStart(2, "0")}`;
 const money = (s: string) => `₱${s}`;
 const slotLabel = (count: number) => `${count} ${count === 1 ? "slot" : "slots"}`;
@@ -179,22 +187,22 @@ export default function EthnBooking({ bookingPage = false, afterBooking }: { boo
   const monthCache = useRef<ReturnType<typeof availabilityCache<DayAvailability, SharedAvailability>> | null>(null);
   const checkoutKeys = useRef<Record<string, string>>({});
 
-  const save = (next: Draft) => { setDraft(next); sessionStorage.setItem(STORAGE, JSON.stringify(next)); };
+  const save = (next: Draft) => { setDraft(next); store.set(STORAGE, JSON.stringify(next)); };
   const finishCheckout = () => {
     monthCache.current?.clear();
     checkoutKeys.current = {}; setDraft(null); setProgress(emptyProgress); setRestored(false);
     setProofPreview(undefined); setShowUploadSuccess(false);
-    sessionStorage.removeItem("ethn-checkout-keys-v1"); sessionStorage.removeItem(STORAGE);
+    store.remove("ethn-checkout-keys-v1"); store.remove(STORAGE); store.remove(PROGRESS);
   };
   function updateProgress(change: Partial<Progress>) {
     if (lock.current || draft?.releaseRequested) return;
     const next = { ...progress, ...change };
     if (next.email !== progress.email) next.emailChecked = false;
     setProgress(next);
-    if (draft) {
-      try { save({ ...draft, progress: next }); }
-      catch { setError("Could not save checkout changes in this tab. Keep this page open."); }
-    }
+    try {
+      store.set(PROGRESS, JSON.stringify(next));
+      if (draft) save({ ...draft, progress: next });
+    } catch { setError("Could not save checkout changes in this tab. Keep this page open."); }
   }
   const load = useCallback(async (date?: string, fallback = false, handoff?: { raw: string; date: string | null }) => {
     const seq = ++sequence.current; setError("");
@@ -242,7 +250,7 @@ export default function EthnBooking({ bookingPage = false, afterBooking }: { boo
     const controller = new AbortController();
     try {
       const receipt = bookingPage ? sessionStorage.getItem(RECEIPT) : null;
-      const owner = receipt ? sessionStorage.getItem(OWNER) : null;
+      const owner = receipt ? store.get(OWNER) : null;
       if (receipt && owner) {
         const reference = JSON.parse(receipt) as ReceiptRef;
         if (typeof reference?.checkoutId === "string" && typeof reference.submitKey === "string") {
@@ -251,14 +259,17 @@ export default function EthnBooking({ bookingPage = false, afterBooking }: { boo
           return () => controller.abort();
         }
       }
-      const stored = bookingPage ? sessionStorage.getItem(STORAGE) : null;
+      const stored = bookingPage ? store.get(STORAGE) : null;
+      let restoredDraft = false;
       if (stored) {
-        const value = JSON.parse(stored) as Draft;
-        if (value.owner && value.checkout?.checkoutId && validDate(value.date)) {
-          setDraft(value); setProgress({ ...emptyProgress, ...value.progress }); setRestored(true); savedDate = value.date;
-        }
+        const value = resumableCheckout(JSON.parse(stored) as Draft);
+        if (value && validDate(value.date!)) {
+          setDraft(value); setProgress({ ...emptyProgress, ...value.progress }); setRestored(true); savedDate = value.date; restoredDraft = true;
+        } else store.remove(STORAGE);
       }
-    } catch { /* Ignore invalid session draft. */ }
+      const pending = bookingPage && !restoredDraft ? store.get(PROGRESS) : null;
+      if (pending) setProgress({ ...emptyProgress, ...JSON.parse(pending) as Progress });
+    } catch { /* Ignore invalid saved checkout. */ }
     const params = new URLSearchParams(window.location.search);
     const date = params.getAll("date").length === 1 ? params.get("date") : null;
     const raw = bookingPage && !savedDate && params.has("ranges") ? params.getAll("ranges").length === 1 ? params.get("ranges")! : "" : null;
@@ -267,6 +278,12 @@ export default function EthnBooking({ bookingPage = false, afterBooking }: { boo
     void load(savedDate ?? (validDate(date) ? date : defaultDate), true, raw !== null ? { raw, date: params.getAll("date").length === 1 ? date : null } : undefined);
     controller.abort();
   }, [load, bookingPage, recoverReceipt]);
+  // A customer who reopens the site on the landing page returns to their held payment step instead of losing it.
+  useEffect(() => {
+    if (bookingPage) return;
+    try { const draft = resumableCheckout(JSON.parse(store.get(STORAGE) ?? "null") as Draft | null); if (draft && validDate(draft.date!)) window.location.replace("/book"); }
+    catch { /* Ignore invalid saved checkout. */ }
+  }, [bookingPage]);
   useEffect(() => {
     const timer = window.setInterval(() => { if (clock.current.server) setNow(clock.current.server + performance.now() - clock.current.monotonic); }, 1000);
     return () => window.clearInterval(timer);
@@ -345,18 +362,18 @@ export default function EthnBooking({ bookingPage = false, afterBooking }: { boo
     if (listingError) return;
     lock.current = true; setBusy(true); setError("");
     try {
-      let owner = sessionStorage.getItem(OWNER);
-      if (!owner) { owner = crypto.randomUUID(); sessionStorage.setItem(OWNER, owner); }
+      let owner = store.get(OWNER);
+      if (!owner) { owner = crypto.randomUUID(); store.set(OWNER, owner); }
       const payload = { date: chosenDate, ranges: ranges.map(({ courtId, start, end }) => ({ courtId, start, end })).sort((a, b) => a.courtId.localeCompare(b.courtId) || a.start.localeCompare(b.start)), displayedTotal: total, displayedVersion: availability.settings.version };
       const fingerprint = JSON.stringify(payload);
-      const storedKeys = JSON.parse(sessionStorage.getItem("ethn-checkout-keys-v1") || "{}");
+      const storedKeys = JSON.parse(store.get("ethn-checkout-keys-v1") || "{}");
       const idempotencyKey = checkoutKeys.current[fingerprint] ?? storedKeys[fingerprint] ?? crypto.randomUUID();
       checkoutKeys.current[fingerprint] = idempotencyKey;
-      sessionStorage.setItem("ethn-checkout-keys-v1", JSON.stringify({ ...storedKeys, [fingerprint]: idempotencyKey }));
+      store.set("ethn-checkout-keys-v1", JSON.stringify({ ...storedKeys, [fingerprint]: idempotencyKey }));
       const checkout = await post<Checkout>("/api/checkout", { ownerToken: owner, idempotencyKey, ...payload });
       if (Date.parse(checkout.expiresAt) <= clock.current.server + performance.now() - clock.current.monotonic) {
         delete storedKeys[fingerprint];
-        sessionStorage.setItem("ethn-checkout-keys-v1", JSON.stringify(storedKeys));
+        store.set("ethn-checkout-keys-v1", JSON.stringify(storedKeys));
         delete checkoutKeys.current[fingerprint];
         setError(`This hold expired. If you already paid, contact the venue with checkout ID ${checkout.checkoutId} before paying again. Otherwise, confirm again for a new hold.`);
         return;
@@ -439,6 +456,7 @@ export default function EthnBooking({ bookingPage = false, afterBooking }: { boo
       const receiptReference = { checkoutId: draft.checkout.checkoutId, submitKey: key };
       setReceiptRef(receiptReference);
       setResult(submitted.booked ? submitted : { booked: false, checkoutId: receiptReference.checkoutId });
+      // Receipt stays tab-scoped so a returning customer is not pinned to an old receipt.
       try { sessionStorage.setItem(RECEIPT, JSON.stringify(receiptReference)); }
       catch { toast.warning("This tab could not save your submission reference. Keep this page open."); }
       try { finishCheckout(); }
@@ -463,7 +481,7 @@ export default function EthnBooking({ bookingPage = false, afterBooking }: { boo
 
   function retryReceipt() {
     try {
-      const owner = sessionStorage.getItem(OWNER);
+      const owner = store.get(OWNER);
       if (receiptRef && owner) { void recoverReceipt(receiptRef, owner); return; }
     } catch { /* Browser storage is unavailable. */ }
     toast.error("This tab cannot access the saved receipt. Contact the venue if you need help.");
@@ -591,7 +609,7 @@ export default function EthnBooking({ bookingPage = false, afterBooking }: { boo
         </section>
     ) : bookingPage && draft ? <section className="mx-auto grid w-full max-w-6xl gap-4 rounded-2xl border border-border bg-card p-4 text-foreground public-card sm:p-5 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)]">
       <div className="flex flex-wrap items-center justify-between gap-3 lg:col-span-2"><h2 className="font-display text-2xl font-bold text-foreground">Payment &amp; proof</h2></div>
-      <div className="min-w-0 space-y-4 lg:sticky lg:top-20 lg:col-start-2 lg:row-start-2 lg:self-start">{restored && <p className="rounded-lg bg-accent p-3 text-sm">Checkout restored in this tab. Refreshing does not reset your hold timer. If you already paid, do not pay again.</p>}
+      <div className="min-w-0 space-y-4 lg:sticky lg:top-20 lg:col-start-2 lg:row-start-2 lg:self-start">{restored && <p className="rounded-lg bg-accent p-3 text-sm">Checkout restored. Refreshing, reopening this browser or returning from your payment app does not reset your hold timer. If you already paid, do not pay again.</p>}
       {!clockReady && <Button variant="outline" className="public-cta-secondary mx-auto flex" disabled={loading} onClick={() => void load()}>Refresh server time</Button>}
       <BookingInvoice heading="Booking summary" date={draft.date} total={draft.checkout.total} totalLabel="Total due" items={draft.checkout.items.map(item => ({ court: availability?.courts.find(c => c.id === item.courtId)?.name ?? `Court ${item.courtId}`, startsAt: item.start, endsAt: item.end, durationMinutes: item.minutes, intervalMinutes: draft.checkout.intervalMinutes, hourlyRate: item.rate, amount: item.amount }))} />
       </div><div className="min-w-0 space-y-4 lg:col-start-1 lg:row-start-2">
@@ -623,7 +641,7 @@ export default function EthnBooking({ bookingPage = false, afterBooking }: { boo
         <p role="status" className={showUploadSuccess && draft.uploaded && !uploading ? "mt-3 text-sm font-medium text-foreground" : "sr-only"}>{showUploadSuccess && draft.uploaded && !uploading ? "Screenshot uploaded. Submit it for review." : ""}</p>
         {uploading && <div className="absolute inset-0 grid place-content-center gap-1 rounded-xl bg-background text-center"><LoadingAnimation label="Uploading screenshot" /><p aria-hidden="true" className="text-sm font-semibold">Uploading screenshot…</p></div>}
       </section>
-      <section className="rounded-2xl border border-border bg-card p-4 text-sm"><h3 className="font-semibold text-foreground">Contact details (edit if needed)</h3><p className="mt-2 text-foreground">Checkout details are saved in this tab so you can refresh and continue.</p><fieldset disabled={busy || draft.releaseRequested} className="mt-4 text-left [&_label]:text-foreground">{contactFields}</fieldset></section>
+      <section className="rounded-2xl border border-border bg-card p-4 text-sm"><h3 className="font-semibold text-foreground">Contact details (edit if needed)</h3><p className="mt-2 text-foreground">Checkout details are saved in this browser so you can refresh, switch tabs or return from your payment app and continue.</p><fieldset disabled={busy || draft.releaseRequested} className="mt-4 text-left [&_label]:text-foreground">{contactFields}</fieldset></section>
        {emailReview}
       <div className="flex flex-wrap justify-center gap-3 border-t border-border pt-5"><Button className="public-cta-primary" disabled={busy || draft.releaseRequested || !draft.reservationId || !emailConfirmed || (draft.checkout.acknowledgementRequired && !ack)} onClick={() => void submit()}>{busy ? "Please wait…" : expired ? "Record late payment evidence" : "Submit for review"}</Button><Button variant="outline" className="public-cta-secondary" disabled={busy} onClick={() => void leaveCheckout()}>{draft.releaseRequested ? "Retry leaving checkout" : "Leave checkout"}</Button></div>
     </div></section> : bookingPage && reviewing && availability ? <form id="booking-review-form" className="mx-auto grid w-full max-w-6xl gap-4 bg-background p-4 pb-24 sm:p-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(18rem,0.8fr)]" onSubmit={e => { e.preventDefault(); void beginCheckout(); }}>
