@@ -39,6 +39,7 @@ function NotificationsInbox() {
     if (filter === "unread") url.searchParams.set("unread", "1");
     else url.searchParams.delete("unread");
     window.history.replaceState(null, "", url);
+    void load(filter === "unread");
   }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
